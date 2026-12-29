@@ -42,7 +42,7 @@ find "$PWD/app/build/outputs/apk/github/release" -name '*.apk'
 exit 0
 __PATCH__
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 68a31d6..8680a59 100644
+index 68a31d6..c18fb6d 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -93,11 +93,11 @@ android {
@@ -55,8 +55,8 @@ index 68a31d6..8680a59 100644
          targetSdk = 36
 -        versionCode = 134
 -        versionName = "4.2.3"
-+        versionCode = 149
-+        versionName = "4.2.3-ccpa16"
++        versionCode = 150
++        versionName = "4.2.3-ccpa17"
          setProperty("archivesBaseName", "${applicationId}_${versionName}")
          testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
          multiDexEnabled = true
@@ -130,7 +130,7 @@ index 86e3635..8e4ea1d 100644
          startedActivityCount++
          if (startedActivityCount == 1) {
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
-index 1fd5a00..75232a7 100644
+index 1fd5a00..e3c6e55 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
 @@ -117,6 +117,7 @@ import com.andrerinas.openheadunit.location.GpsLocationService
@@ -141,6 +141,15 @@ index 1fd5a00..75232a7 100644
  import kotlinx.coroutines.*
  import kotlinx.coroutines.flow.MutableStateFlow
  import kotlinx.coroutines.flow.combine
+@@ -234,7 +235,7 @@ class AapService : Service() {
+             serviceScope,
+             VideoDecoderBoxSink(app.videoDecoder),
+             AudioDecoderBoxSink(app.audioDecoder, app.settings, com.andrerinas.openheadunit.connection.carplaybox.AndroidBoxAudioFocus(this)),
+-            MicRecorderBoxMic(MicRecorder(this)),
++            MicRecorderBoxMic(MicRecorder(this, readBytes = com.andrerinas.openheadunit.connection.carplaybox.CarPlayBoxMessages.MIC_PACKET_BYTES)),
+             aaSessionLive = {
+                 commManager.isConnected || commManager.connectionState.value is CommManager.ConnectionState.Connecting
+             },
 @@ -250,9 +251,13 @@ class AapService : Service() {
                      preset = com.andrerinas.openheadunit.utils.CarPlayScreenSize.preset(this@AapService, app.settings),
                  )
@@ -787,10 +796,10 @@ index 668c10a..3bd0b7f 100644
      }
  }
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt
-index ba96b04..1826abb 100644
+index ba96b04..2855c67 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt
-@@ -23,10 +23,30 @@ object CarPlayBoxMessages {
+@@ -23,12 +23,34 @@ object CarPlayBoxMessages {
      const val TYPE_SOFTWARE_VERSION = 0xCC
  
      const val CMD_MIC_CAR = 7
@@ -820,8 +829,12 @@ index ba96b04..1826abb 100644
 +
      const val AUDIO_TYPE_MIC = 3
      const val DECODE_TYPE_MIC = 5
++    /** 20 ms at 16 kHz mono, the size the apps known to work with Android Auto on this box send. */
++    const val MIC_PACKET_BYTES = 640
      const val PHONE_WORK_MODE_CARPLAY = 2
-@@ -49,6 +69,37 @@ object CarPlayBoxMessages {
+     const val VIDEO_HEADER_SIZE = 20
+     const val AUDIO_HEADER_SIZE = 12
+@@ -49,6 +71,37 @@ object CarPlayBoxMessages {
              """{"screenPhysicalW":$widthMm,"screenPhysicalH":$heightMm}""".toByteArray(Charsets.UTF_8),
          )
  
@@ -1273,10 +1286,19 @@ index 554777e..d2cdac0 100644
          @Volatile var backgroundBox: String? = null
  
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/MicRecorder.kt b/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/MicRecorder.kt
-index 5c4dff5..70428d3 100644
+index 5c4dff5..f8526e7 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/MicRecorder.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/MicRecorder.kt
-@@ -117,6 +117,10 @@ class MicRecorder(
+@@ -25,6 +25,8 @@ import com.andrerinas.openheadunit.utils.Settings
+ 
+ class MicRecorder(
+     private val context: Context,
++    /** Bytes handed on at a time, at the announced rate. Null hands on the whole hardware buffer. */
++    private val readBytes: Int? = null,
+     private val enqueueLifecycle: (() -> Unit) -> Unit = ::postLifecycle
+ ) {
+ 
+@@ -117,6 +119,14 @@ class MicRecorder(
          var holdsCommunicationMode = false
              private set
  
@@ -1284,21 +1306,36 @@ index 5c4dff5..70428d3 100644
 +        @Volatile
 +        var lastResult: Int? = null
 +
++        /** How long the last recording ran. */
++        @Volatile
++        var lastSeconds = 0
++
          /** RECORD_AUDIO is missing, or a ROM has revoked its app-op. */
          const val ERROR_NO_PERMISSION = -3
  
-@@ -171,7 +175,10 @@ class MicRecorder(
+@@ -171,7 +181,11 @@ class MicRecorder(
          val run = activeCapture
          activeCapture = null
          run?.thread?.interrupt()
 -        if (run != null) logCaptureSummary(run)
 +        if (run != null) {
 +            logCaptureSummary(run)
++            lastSeconds = ((SystemClock.elapsedRealtime() - run.startedMs + 500) / 1000).toInt()
 +            lastResult = run.peak
 +        }
          val record = audioRecord
          audioRecord = null
          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && run != null) {
+@@ -538,7 +552,8 @@ class MicRecorder(
+                 logRoutedDevice(audioRecord)
+             }
+ 
+-            val run = CaptureRun(audioRecord!!, source, micBufferSize, decimationFactor, listener)
++            val run = CaptureRun(audioRecord!!, source, readBytes?.times(decimationFactor) ?: micBufferSize,
++                decimationFactor, listener)
+             run.thread = Thread({
+                 requestAudioThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+                 try {
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/AppDrawerFragment.kt b/app/src/main/java/com/andrerinas/openheadunit/main/AppDrawerFragment.kt
 index 8e97638..4a8a42e 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/main/AppDrawerFragment.kt
@@ -1545,7 +1582,7 @@ index 1c8490f..a902c49 100644
          AppLog.i("dispatchKeyEvent: keyCode=%d, action=%d", event.keyCode, event.action)
  
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/MicSettingsFragment.kt b/app/src/main/java/com/andrerinas/openheadunit/main/MicSettingsFragment.kt
-index 79270e6..f37d801 100644
+index 79270e6..4352fd3 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/main/MicSettingsFragment.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/main/MicSettingsFragment.kt
 @@ -31,6 +31,7 @@ import android.media.audiofx.NoiseSuppressor
@@ -1568,7 +1605,7 @@ index 79270e6..f37d801 100644
 +                last == null -> getString(R.string.mic_last_recording_none)
 +                last < 0 -> getString(R.string.mic_last_recording_failed, last)
 +                last == 0 -> getString(R.string.mic_last_recording_silent)
-+                else -> getString(R.string.mic_last_recording_heard, (last * 100 + 32766) / 32767)
++                else -> getString(R.string.mic_last_recording_heard, (last * 100 + 32766) / 32767, MicRecorder.lastSeconds)
 +            },
 +            onClick = { _ -> updateSettingsList() }
 +        ))
@@ -3338,7 +3375,7 @@ index 94b3765..567c84b 100644
 +    <bool name="settings_rail_always_open">false</bool>
  </resources>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index 6b2af96..6da1ced 100644
+index 6b2af96..c5b64a3 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
 @@ -9,7 +9,7 @@
@@ -3441,7 +3478,7 @@ index 6b2af96..6da1ced 100644
 +    <string name="mic_last_recording_none">Nothing recorded yet</string>
 +    <string name="mic_last_recording_failed">Could not start (%1$d)</string>
 +    <string name="mic_last_recording_silent">Silence, no sound at all</string>
-+    <string name="mic_last_recording_heard">Loudest sound %1$d%%</string>
++    <string name="mic_last_recording_heard">Loudest sound %1$d%%, %2$d s</string>
      <string name="mic_input_source">Microphone Input Source</string>
      <string name="mic_input_source_description">Choose the audio source for the microphone.</string>
      <string name="mic_input_source_help">Chooses the Android audio source that the app records from. Default lets the system decide. Built-in Microphone records raw sound. Voice Recognition and Voice Communication add the system\'s own noise and echo filters. Bluetooth Headset records through a Bluetooth headset. Change it if the phone cannot hear you. If Android Auto is connected, saving a change stops the session.</string>
@@ -3562,6 +3599,30 @@ index 7a62f00..559f43a 100644
          doNothing().whenever(service).startActivity(org.mockito.kotlin.any())
          AapService::class.java.getDeclaredMethod(
              "replayAfterReverse", ReverseCameraHold.Owed::class.java, String::class.java
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/aap/MicRecorderSessionTest.kt b/app/src/test/java/com/andrerinas/openheadunit/aap/MicRecorderSessionTest.kt
+index 45dc2dc..a1dc6a8 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/aap/MicRecorderSessionTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/aap/MicRecorderSessionTest.kt
+@@ -288,6 +288,19 @@ class MicRecorderSessionTest {
+         verify(f.claim, never()).release()
+     }
+ 
++    @Test fun `the box recorder reads 20 ms at a time and the others the whole buffer`(): Unit = Fixture(source = 1).use { f ->
++        f.open()
++        assertTrue(f.firstReadEntered.await(3, TimeUnit.SECONDS))
++        verify(f.records.constructed().single(), atLeastOnce()).read(any<ByteArray>(), eq(0), eq(8192))
++        f.controller.close(shutdown = true); f.workAll()
++        val box = MicRecorder(f.context, readBytes = 640) { f.work.add(it) }
++        val session = f.connect(box)
++        try {
++            session.open(2); f.workAll()
++            verify(f.records.constructed().last(), timeout(3000).atLeastOnce()).read(any<ByteArray>(), eq(0), eq(640))
++        } finally { session.close(shutdown = true); f.workAll() }
++    }
++
+     @Test fun `late old callback and repeated cleanup preserve a new transport recorder`() = Fixture().use { f ->
+         f.open()
+         val old = f.receivers.single()
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/aap/NavigationUpdateSharePolicyTest.kt b/app/src/test/java/com/andrerinas/openheadunit/aap/NavigationUpdateSharePolicyTest.kt
 index 44f0061..e2f5f0a 100644
 --- a/app/src/test/java/com/andrerinas/openheadunit/aap/NavigationUpdateSharePolicyTest.kt
