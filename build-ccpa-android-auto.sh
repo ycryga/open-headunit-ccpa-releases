@@ -42,9 +42,24 @@ find "$PWD/app/build/outputs/apk/github/release" -name '*.apk'
 exit 0
 __PATCH__
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 68a31d6..a5d0549 100644
+index 68a31d6..3cced61 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
+@@ -93,11 +93,11 @@ android {
+         // installs, testers) and existing users just get a normal update. Only the display name
+         // changed to Open Headunit. The code package and namespace stay openheadunit, so the
+         // applicationId deliberately differs from the namespace, like com.google.talk for Hangouts.
+-        applicationId = "com.andrerinas.headunitrevived"
++        applicationId = "com.andrerinas.headunitrevived.ccpa"
+         minSdk = 16
+         targetSdk = 36
+-        versionCode = 134
+-        versionName = "4.2.3"
++        versionCode = 136
++        versionName = "4.2.3-ccpa3"
+         setProperty("archivesBaseName", "${applicationId}_${versionName}")
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+         multiDexEnabled = true
 @@ -190,7 +190,11 @@ android {
              val relConfig = signingConfigs.getByName("release")
              if (relConfig.storeFile != null && relConfig.storeFile!!.exists()) {
@@ -68,6 +83,19 @@ index ea1aac7..d79ef73 100644
 +
 +# Readable stacks in crash-log.txt; there is no mapping file on the unit.
 +-dontobfuscate
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 759e4de..d660475 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -61,7 +61,7 @@
+         android:required="false" />
+ 
+     <permission
+-        android:name="com.andrerinas.headunitrevived.permission.NAVIGATION_UPDATE"
++        android:name="com.andrerinas.headunitrevived.ccpa.permission.NAVIGATION_UPDATE"
+         android:protectionLevel="signature" />
+ 
+     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/App.kt b/app/src/main/java/com/andrerinas/openheadunit/App.kt
 index 86e3635..8e4ea1d 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/App.kt
@@ -470,6 +498,625 @@ index 0838e0b..b61d712 100644
              }
          } catch (e: Exception) {
              AppLog.w("LogExporter: could not write the session banner into ${file.name}: ${e.message}")
+diff --git a/app/src/main/res/values-ar/strings.xml b/app/src/main/res/values-ar/strings.xml
+index 719e907..4864891 100644
+--- a/app/src/main/res/values-ar/strings.xml
++++ b/app/src/main/res/values-ar/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">القائمة</string>
+     <string name="settings">الإعدادات</string>
+ 
+@@ -20,7 +20,7 @@
+     <string name="no_apps_found">لم يتم العثور على تطبيقات</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">الوضع الذاتي</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">إزالة</string>
+     <string name="usb">USB</string>
+     <string name="wifi">WiFi</string>
+diff --git a/app/src/main/res/values-cs/strings.xml b/app/src/main/res/values-cs/strings.xml
+index 7e02ab6..48e98f6 100644
+--- a/app/src/main/res/values-cs/strings.xml
++++ b/app/src/main/res/values-cs/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">Nabídka</string>
+     <string name="settings">Nastavení</string>
+ 
+@@ -20,7 +20,7 @@
+     <string name="no_apps_found">Nenalezeny žádné aplikace</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">Samostatný režim</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">Odstranit</string>
+     <string name="usb">USB</string>
+     <string name="wifi">Wi-Fi</string>
+diff --git a/app/src/main/res/values-de/strings.xml b/app/src/main/res/values-de/strings.xml
+index d6cb20e..0b51ef6 100644
+--- a/app/src/main/res/values-de/strings.xml
++++ b/app/src/main/res/values-de/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">Menü</string>
+     <string name="settings">Einstellungen</string>
+ 
+@@ -20,7 +20,7 @@
+     <string name="no_apps_found">Keine Apps gefunden</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">Self Mode</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">Entfernen</string>
+     <string name="usb">USB</string>
+     <string name="wifi">WLAN</string>
+diff --git a/app/src/main/res/values-es-rES/strings.xml b/app/src/main/res/values-es-rES/strings.xml
+index 2bd2ffc..332fcc5 100644
+--- a/app/src/main/res/values-es-rES/strings.xml
++++ b/app/src/main/res/values-es-rES/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">Menú</string>
+     <string name="settings">Ajustes</string>
+ 
+@@ -20,7 +20,7 @@
+     <string name="no_apps_found">No se encontraron aplicaciones</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">Modo autónomo</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">Eliminar</string>
+     <string name="usb">USB</string>
+     <string name="wifi">Wi-Fi</string>
+diff --git a/app/src/main/res/values-es/strings.xml b/app/src/main/res/values-es/strings.xml
+index 6649033..622958a 100644
+--- a/app/src/main/res/values-es/strings.xml
++++ b/app/src/main/res/values-es/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">Menú</string>
+     <string name="settings">Configuración</string>
+ 
+@@ -20,7 +20,7 @@
+     <string name="no_apps_found">No se encontraron aplicaciones</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">Modo autónomo</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">Eliminar</string>
+     <string name="usb">USB</string>
+     <string name="wifi">Wi-Fi</string>
+diff --git a/app/src/main/res/values-fr/strings.xml b/app/src/main/res/values-fr/strings.xml
+index 664743b..80795da 100644
+--- a/app/src/main/res/values-fr/strings.xml
++++ b/app/src/main/res/values-fr/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">Menu</string>
+     <string name="settings">Paramètres</string>
+ 
+@@ -231,7 +231,7 @@
+     <string name="no_apps_found">Aucune application trouvée</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">Mode autonome</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">Retirer</string>
+     <string name="usb">USB</string>
+     <string name="wifi">Wi-Fi</string>
+diff --git a/app/src/main/res/values-hi/strings.xml b/app/src/main/res/values-hi/strings.xml
+index 97c0979..e8b621f 100644
+--- a/app/src/main/res/values-hi/strings.xml
++++ b/app/src/main/res/values-hi/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">मेनू</string>
+     <string name="settings">सेटिंग्स</string>
+ 
+@@ -237,7 +237,7 @@
+     <string name="no_apps_found">कोई ऐप नहीं मिला</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">सेल्फ़ मोड</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">हटाएं</string>
+     <string name="usb">यूएसबी</string>
+     <string name="wifi">वाई-फ़ाई</string>
+diff --git a/app/src/main/res/values-hu/strings.xml b/app/src/main/res/values-hu/strings.xml
+index af598ad..47efb5e 100644
+--- a/app/src/main/res/values-hu/strings.xml
++++ b/app/src/main/res/values-hu/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">Menü</string>
+     <string name="settings">Beállítások</string>
+ 
+@@ -20,7 +20,7 @@
+     <string name="no_apps_found">Nem találhatók alkalmazások</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">Önálló mód</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">Eltávolítás</string>
+     <string name="usb">USB</string>
+     <string name="wifi">Wi-Fi</string>
+diff --git a/app/src/main/res/values-in/strings.xml b/app/src/main/res/values-in/strings.xml
+index 040d234..34b60e5 100644
+--- a/app/src/main/res/values-in/strings.xml
++++ b/app/src/main/res/values-in/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">Menu</string>
+     <string name="settings">Setelan</string>
+ 
+@@ -237,7 +237,7 @@
+     <string name="no_apps_found">Tidak ada aplikasi yang ditemukan</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">Mode Mandiri</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">Hapus</string>
+     <string name="usb">USB</string>
+     <string name="wifi">Wi-Fi</string>
+diff --git a/app/src/main/res/values-it/strings.xml b/app/src/main/res/values-it/strings.xml
+index 52389a9..67d4e30 100644
+--- a/app/src/main/res/values-it/strings.xml
++++ b/app/src/main/res/values-it/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">Menu</string>
+     <string name="settings">Impostazioni</string>
+ 
+@@ -20,7 +20,7 @@
+     <string name="no_apps_found">Nessuna app trovata</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">Modalità autonoma</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">Rimuovi</string>
+     <string name="usb">USB</string>
+     <string name="wifi">WiFi</string>
+diff --git a/app/src/main/res/values-ja/strings.xml b/app/src/main/res/values-ja/strings.xml
+index 698c36c..d4500af 100644
+--- a/app/src/main/res/values-ja/strings.xml
++++ b/app/src/main/res/values-ja/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">メニュー</string>
+     <string name="settings">設定</string>
+ 
+@@ -20,7 +20,7 @@
+     <string name="no_apps_found">アプリが見つかりません</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">セルフモード</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">削除</string>
+     <string name="usb">USB</string>
+     <string name="wifi">WiFi</string>
+diff --git a/app/src/main/res/values-ka/strings.xml b/app/src/main/res/values-ka/strings.xml
+index e42ad82..d09346b 100644
+--- a/app/src/main/res/values-ka/strings.xml
++++ b/app/src/main/res/values-ka/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">მენიუ</string>
+     <string name="settings">პარამეტრები</string>
+ 
+@@ -20,7 +20,7 @@
+     <string name="no_apps_found">აპები ვერ მოიძებნა</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">ავტონომიური რეჟიმი</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">წაშლა</string>
+     <string name="usb">USB</string>
+     <string name="wifi">WiFi</string>
+diff --git a/app/src/main/res/values-ko/strings.xml b/app/src/main/res/values-ko/strings.xml
+index 8d5f0ad..98cb050 100644
+--- a/app/src/main/res/values-ko/strings.xml
++++ b/app/src/main/res/values-ko/strings.xml
+@@ -3,7 +3,7 @@
+     <string name="aaudio_output">AAudio 출력</string>
+     <string name="aaudio_output_description">AAudio로 저지연 미디어 출력을 시도합니다. AAudio를 사용할 수 없으면 AudioTrack을 자동으로 사용합니다.</string>
+     <string name="aaudio_output_help">Android Auto 미디어를 지연 시간이 짧은 오디오 출력인 AAudio로 재생합니다. 앱은 Android 9 이상에서만 사용합니다. 소리가 화면보다 늦을 때 사용 설정하세요. AAudio를 시작할 수 없으면 앱이 일반 오디오 출력을 사용합니다. 사용 설정했을 때 소리가 지직거리거나 끊기면 사용 중지하세요.</string>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">메뉴</string>
+     <string name="settings">설정</string>
+ 
+@@ -24,7 +24,7 @@
+     <string name="no_apps_found">앱을 찾을 수 없습니다.</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">단독 모드</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">제거</string>
+     <string name="usb">USB</string>
+     <string name="wifi">Wi-Fi</string>
+diff --git a/app/src/main/res/values-nl/strings.xml b/app/src/main/res/values-nl/strings.xml
+index 77a9611..b6599ed 100644
+--- a/app/src/main/res/values-nl/strings.xml
++++ b/app/src/main/res/values-nl/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">Menu</string>
+     <string name="settings">Instellingen</string>
+     <string name="title_activity_settings">Instellingen</string>
+@@ -19,7 +19,7 @@
+     <string name="no_apps_found">Geen apps gevonden</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">Zelfstandige modus</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">Verwijderen</string>
+     <string name="usb">USB</string>
+     <string name="wifi">WiFi</string>
+diff --git a/app/src/main/res/values-pl/strings.xml b/app/src/main/res/values-pl/strings.xml
+index 56102ac..9eeefbd 100644
+--- a/app/src/main/res/values-pl/strings.xml
++++ b/app/src/main/res/values-pl/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">Menu</string>
+     <string name="settings">Ustawienia</string>
+ 
+@@ -20,7 +20,7 @@
+     <string name="no_apps_found">Nie znaleziono aplikacji</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">Tryb samodzielny</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">Usuń</string>
+     <string name="usb">USB</string>
+     <string name="wifi">Wi-Fi</string>
+diff --git a/app/src/main/res/values-pt-rBR/strings.xml b/app/src/main/res/values-pt-rBR/strings.xml
+index 7cf5a06..7f68793 100644
+--- a/app/src/main/res/values-pt-rBR/strings.xml
++++ b/app/src/main/res/values-pt-rBR/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">Menu</string>
+     <string name="settings">Configurações</string>
+ 
+@@ -20,7 +20,7 @@
+     <string name="no_apps_found">Nenhum aplicativo encontrado</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">Modo autônomo</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">Remover</string>
+     <string name="usb">USB</string>
+     <string name="wifi">Wi-Fi</string>
+diff --git a/app/src/main/res/values-pt-rPT/strings.xml b/app/src/main/res/values-pt-rPT/strings.xml
+index e9dca48..cee3e45 100644
+--- a/app/src/main/res/values-pt-rPT/strings.xml
++++ b/app/src/main/res/values-pt-rPT/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-<string name="app_name">Open Headunit</string>
++<string name="app_name">OHU CCPA</string>
+     <string name="menu">Menu</string>
+     <string name="settings">Definições</string>
+ 
+@@ -238,7 +238,7 @@
+     <string name="no_apps_found">Nenhuma aplicação encontrada</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">Modo Próprio</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">Remover</string>
+     <string name="usb">USB</string>
+     <string name="wifi">Wi-Fi</string>
+diff --git a/app/src/main/res/values-ro/strings.xml b/app/src/main/res/values-ro/strings.xml
+index a2ec303..e4cb58e 100644
+--- a/app/src/main/res/values-ro/strings.xml
++++ b/app/src/main/res/values-ro/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">Meniu</string>
+     <string name="settings">Setări</string>
+ 
+@@ -20,7 +20,7 @@
+     <string name="no_apps_found">Nicio aplicație găsită</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">Mod autonom</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">Elimină</string>
+     <string name="usb">USB</string>
+     <string name="wifi">Wi-Fi</string>
+diff --git a/app/src/main/res/values-ru/strings.xml b/app/src/main/res/values-ru/strings.xml
+index ae2f35a..8783cd1 100644
+--- a/app/src/main/res/values-ru/strings.xml
++++ b/app/src/main/res/values-ru/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">Меню</string>
+     <string name="settings">Настройки</string>
+ 
+@@ -20,7 +20,7 @@
+     <string name="no_apps_found">Приложения не найдены</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">Автономный режим</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">Удалить</string>
+     <string name="usb">USB</string>
+     <string name="wifi">Wi‑Fi</string>
+diff --git a/app/src/main/res/values-th/strings.xml b/app/src/main/res/values-th/strings.xml
+index 1e3cbd9..49b89ac 100644
+--- a/app/src/main/res/values-th/strings.xml
++++ b/app/src/main/res/values-th/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">เมนู</string>
+     <string name="settings">การตั้งค่า</string>
+ 
+@@ -237,7 +237,7 @@
+     <string name="no_apps_found">ไม่พบแอปพลิเคชัน</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">โหมดตนเอง (Self Mode)</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">ลบ</string>
+     <string name="usb">USB</string>
+     <string name="wifi">Wi-Fi</string>
+diff --git a/app/src/main/res/values-tr/strings.xml b/app/src/main/res/values-tr/strings.xml
+index c70274b..b9b470d 100644
+--- a/app/src/main/res/values-tr/strings.xml
++++ b/app/src/main/res/values-tr/strings.xml
+@@ -1,6 +1,6 @@
+ 
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">Menü</string>
+     <string name="settings">Ayarlar</string>
+ 
+@@ -21,7 +21,7 @@
+     <string name="no_apps_found">Uygulama bulunamadı</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">Bağımsız Mod</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">Kaldır</string>
+     <string name="usb">USB</string>
+     <string name="wifi">WiFi</string>
+diff --git a/app/src/main/res/values-uk/strings.xml b/app/src/main/res/values-uk/strings.xml
+index 4d2b36f..4f89b50 100644
+--- a/app/src/main/res/values-uk/strings.xml
++++ b/app/src/main/res/values-uk/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">Меню</string>
+     <string name="settings">Налаштування</string>
+ 
+@@ -20,7 +20,7 @@
+     <string name="no_apps_found">Додатки не знайдено</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">Автономний режим</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">Видалити</string>
+     <string name="usb">USB</string>
+     <string name="wifi">Wi-Fi</string>
+diff --git a/app/src/main/res/values-vi/strings.xml b/app/src/main/res/values-vi/strings.xml
+index b5892b9..21a061b 100644
+--- a/app/src/main/res/values-vi/strings.xml
++++ b/app/src/main/res/values-vi/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">Trình đơn</string>
+     <string name="settings">Cài đặt</string>
+ 
+@@ -20,7 +20,7 @@
+     <string name="no_apps_found">Không tìm thấy ứng dụng nào</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">Chế độ độc lập</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">Xoá</string>
+     <string name="usb">USB</string>
+     <string name="wifi">WiFi</string>
+diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
+index 055521f..a86633c 100644
+--- a/app/src/main/res/values-zh-rCN/strings.xml
++++ b/app/src/main/res/values-zh-rCN/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">菜单</string>
+     <string name="settings">设置</string>
+     <string name="title_activity_settings">设置</string>
+@@ -19,7 +19,7 @@
+     <string name="no_apps_found">未找到应用</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">独立模式</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">移除</string>
+     <string name="usb">USB</string>
+     <string name="wifi">WiFi</string>
+diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
+index 0090b19..c9d6ecf 100644
+--- a/app/src/main/res/values-zh-rTW/strings.xml
++++ b/app/src/main/res/values-zh-rTW/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">選單</string>
+     <string name="settings">設定</string>
+     <string name="title_activity_settings">設定</string>
+@@ -19,7 +19,7 @@
+     <string name="no_apps_found">找不到應用程式</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">本機模式</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">移除</string>
+     <string name="usb">USB</string>
+     <string name="wifi">Wi-Fi</string>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 6b2af96..3a89338 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -9,7 +9,7 @@
+     <string name="bt_manufacturer_devices_title">Devices paired through the head unit</string>
+     <string name="bt_manufacturer_devices_message">The head unit saved these devices in its own Bluetooth list:\n\n%1$s\n\nAndroid does not list them as paired. They cannot be selected for Android Bluetooth triggers or phone wake-up here. This saved list does not tell us whether they are connected or whether an Android Auto connection is available.</string>
+     <string name="bt_manufacturer_devices_android_unavailable">The head unit saved these devices in its own Bluetooth list:\n\n%1$s\n\nThe Android Bluetooth list is currently unavailable. This saved list alone cannot be used for Android Bluetooth triggers or phone wake-up. It does not tell us whether these devices are connected or whether an Android Auto connection is available.</string>
+-    <string name="app_name">Open Headunit</string>
++    <string name="app_name">OHU CCPA</string>
+     <string name="menu">Menu</string>
+     <string name="settings">Settings</string>
+ 
+@@ -268,7 +268,7 @@
+     <string name="no_apps_found">No applications found</string>
+     <string name="video">Android Auto</string>
+     <string name="self_mode">Self Mode</string>
+-    <string name="title">Open Headunit</string>
++    <string name="title">OHU CCPA</string>
+     <string name="remove">Remove</string>
+     <string name="usb">USB</string>
+     <string name="wifi">WiFi</string>
+diff --git a/app/src/main/res/xml/shortcuts.xml b/app/src/main/res/xml/shortcuts.xml
+index be444dd..2d9bfd6 100644
+--- a/app/src/main/res/xml/shortcuts.xml
++++ b/app/src/main/res/xml/shortcuts.xml
+@@ -8,7 +8,7 @@
+         android:shortcutLongLabel="@string/shortcut_connect_desc">
+         <intent
+             android:action="com.andrerinas.openheadunit.ACTION_CONNECT"
+-            android:targetPackage="com.andrerinas.headunitrevived"
++            android:targetPackage="com.andrerinas.headunitrevived.ccpa"
+             android:targetClass="com.andrerinas.openheadunit.main.AutomationActivity" />
+     </shortcut>
+     <shortcut
+@@ -19,7 +19,7 @@
+         android:shortcutLongLabel="@string/shortcut_selfmode_desc">
+         <intent
+             android:action="com.andrerinas.openheadunit.ACTION_START_SELF_MODE"
+-            android:targetPackage="com.andrerinas.headunitrevived"
++            android:targetPackage="com.andrerinas.headunitrevived.ccpa"
+             android:targetClass="com.andrerinas.openheadunit.main.AutomationActivity" />
+     </shortcut>
+ 
+@@ -31,7 +31,7 @@
+         android:shortcutLongLabel="@string/shortcut_disconnect_desc">
+         <intent
+             android:action="com.andrerinas.openheadunit.ACTION_DISCONNECT"
+-            android:targetPackage="com.andrerinas.headunitrevived"
++            android:targetPackage="com.andrerinas.headunitrevived.ccpa"
+             android:targetClass="com.andrerinas.openheadunit.main.AutomationActivity" />
+     </shortcut>
+ 
+@@ -43,7 +43,7 @@
+         android:shortcutLongLabel="@string/shortcut_exit_desc">
+         <intent
+             android:action="com.andrerinas.openheadunit.ACTION_STOP_SERVICE"
+-            android:targetPackage="com.andrerinas.headunitrevived"
++            android:targetPackage="com.andrerinas.headunitrevived.ccpa"
+             android:targetClass="com.andrerinas.openheadunit.main.AutomationActivity" />
+     </shortcut>
+ 
+@@ -55,7 +55,7 @@
+         android:shortcutLongLabel="@string/shortcut_night_mode_day_desc">
+         <intent
+             android:action="com.andrerinas.openheadunit.ACTION_SET_NIGHT_MODE"
+-            android:targetPackage="com.andrerinas.headunitrevived"
++            android:targetPackage="com.andrerinas.headunitrevived.ccpa"
+             android:targetClass="com.andrerinas.openheadunit.main.AutomationActivity">
+             <extra android:name="state" android:value="day" />
+         </intent>
+@@ -69,7 +69,7 @@
+         android:shortcutLongLabel="@string/shortcut_night_mode_night_desc">
+         <intent
+             android:action="com.andrerinas.openheadunit.ACTION_SET_NIGHT_MODE"
+-            android:targetPackage="com.andrerinas.headunitrevived"
++            android:targetPackage="com.andrerinas.headunitrevived.ccpa"
+             android:targetClass="com.andrerinas.openheadunit.main.AutomationActivity">
+             <extra android:name="state" android:value="night" />
+         </intent>
+@@ -83,7 +83,7 @@
+         android:shortcutLongLabel="@string/shortcut_night_mode_auto_desc">
+         <intent
+             android:action="com.andrerinas.openheadunit.ACTION_SET_NIGHT_MODE"
+-            android:targetPackage="com.andrerinas.headunitrevived"
++            android:targetPackage="com.andrerinas.headunitrevived.ccpa"
+             android:targetClass="com.andrerinas.openheadunit.main.AutomationActivity">
+             <extra android:name="state" android:value="auto" />
+         </intent>
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/aap/AapServiceReverseReplayTest.kt b/app/src/test/java/com/andrerinas/openheadunit/aap/AapServiceReverseReplayTest.kt
+index 7a62f00..559f43a 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/aap/AapServiceReverseReplayTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/aap/AapServiceReverseReplayTest.kt
+@@ -43,7 +43,7 @@ class AapServiceReverseReplayTest {
+             .apply { isAccessible = true }.set(app, lazyOf(component))
+         val service = mock<AapService>(defaultAnswer = CALLS_REAL_METHODS)
+         doReturn(app).whenever(service).applicationContext
+-        doReturn("com.andrerinas.headunitrevived").whenever(service).packageName
++        doReturn("com.andrerinas.headunitrevived.ccpa").whenever(service).packageName
+         doNothing().whenever(service).startActivity(org.mockito.kotlin.any())
+         AapService::class.java.getDeclaredMethod(
+             "replayAfterReverse", ReverseCameraHold.Owed::class.java, String::class.java
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/aap/NavigationUpdateSharePolicyTest.kt b/app/src/test/java/com/andrerinas/openheadunit/aap/NavigationUpdateSharePolicyTest.kt
+index 44f0061..e2f5f0a 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/aap/NavigationUpdateSharePolicyTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/aap/NavigationUpdateSharePolicyTest.kt
+@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
+ import org.junit.Test
+ 
+ class NavigationUpdateSharePolicyTest {
+-    private val own = "com.andrerinas.headunitrevived"
++    private val own = "com.andrerinas.headunitrevived.ccpa"
+ 
+     @Test
+     fun `nothing chosen sends no addressed copy`() {
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxAndroidAutoTest.kt b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxAndroidAutoTest.kt
 new file mode 100644
 index 0000000..80ac1eb
@@ -671,3 +1318,16 @@ index 0000000..6c8216f
 +        }
 +    }
 +}
+diff --git a/contract/src/main/java/com/andrerinas/openheadunit/contract/HeadUnitIntent.kt b/contract/src/main/java/com/andrerinas/openheadunit/contract/HeadUnitIntent.kt
+index 3c96c3b..d88e627 100644
+--- a/contract/src/main/java/com/andrerinas/openheadunit/contract/HeadUnitIntent.kt
++++ b/contract/src/main/java/com/andrerinas/openheadunit/contract/HeadUnitIntent.kt
+@@ -12,7 +12,7 @@ import android.view.KeyEvent
+  */
+ 
+ object HeadUnit {
+-    const val packageName = "com.andrerinas.headunitrevived"
++    const val packageName = "com.andrerinas.headunitrevived.ccpa"
+ }
+ 
+ class KeyIntent(event: KeyEvent): Intent(action) {

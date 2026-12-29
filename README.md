@@ -7,14 +7,14 @@ Unofficial test build of [Open Headunit](https://github.com/andreknieriem/open-h
 Not yet tried on a real dongle or head unit.
 
 ## Install
-1. Uninstall any other Open Headunit first (this one is signed differently).
-2. Install the APK, for example from a USB drive.
-3. Force stop AutoKit.
+1. Install the APK, for example from a USB drive. It shows up as **OHU CCPA** and installs next to the official Open Headunit.
+2. Force stop AutoKit and any other Open Headunit: only one app can use the dongle.
+3. Open OHU CCPA once with the dongle unplugged.
 4. Set Platform to **Both** and turn on **CarPlay > USB CarPlay Box**.
 5. Pair the phone again.
 
 ## If it closes by itself
-Copy `Android/data/com.andrerinas.headunitrevived/files/crash-log.txt` off the unit with a file manager. It records starts, screens, free memory and crashes, plus the app's own recent log lines, so read it before sharing.
+Copy `Android/data/com.andrerinas.headunitrevived.ccpa/files/crash-log.txt` off the unit with a file manager. It records starts, screens, free memory and crashes, plus the app's own recent log lines, so read it before sharing.
 
 This build is for 32-bit ARM units (armeabi-v7a) only.
 
