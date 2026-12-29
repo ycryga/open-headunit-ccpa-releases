@@ -21,6 +21,8 @@ On the home screen, one quick swipe down opens the notifications. As the home ap
 
 Keep **Head unit microphone** on in Settings > Sound > Microphone Settings: with the dongle, Android Auto does not appear to use the phone's own microphone. If the assistant does not hear you, **Last recording** on that page shows how loud the unit's microphone heard you and for how long. A few percent means it barely hears you; set **Microphone boost** to 4 times and **Microphone Input Source** to Default.
 
+In calls, the microphone is sent at the rate the dongle asks for (8 kHz with Android Auto). If callers do not hear you, check that the phone does not route calls to the unit's own Bluetooth.
+
 If you drive on the right-hand side of the car, turn on **Right-hand drive** in Settings, then replug the dongle.
 
 **Check for updates** in Settings downloads the newest build from this page and opens Android's installer.

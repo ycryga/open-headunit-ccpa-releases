@@ -42,7 +42,7 @@ find "$PWD/app/build/outputs/apk/github/release" -name '*.apk'
 exit 0
 __PATCH__
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 68a31d6..258e675 100644
+index 68a31d6..779919a 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -93,11 +93,11 @@ android {
@@ -55,8 +55,8 @@ index 68a31d6..258e675 100644
          targetSdk = 36
 -        versionCode = 134
 -        versionName = "4.2.3"
-+        versionCode = 151
-+        versionName = "4.2.3-ccpa18"
++        versionCode = 152
++        versionName = "4.2.3-ccpa19"
          setProperty("archivesBaseName", "${applicationId}_${versionName}")
          testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
          multiDexEnabled = true
@@ -501,10 +501,18 @@ index e93b834..cf6dade 100644
      }
  
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt
-index 668c10a..fd958ed 100644
+index 668c10a..9853ca7 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt
-@@ -33,6 +33,14 @@ class CarPlayBoxManager(
+@@ -8,6 +8,7 @@ import com.andrerinas.openheadunit.connection.carplaybox.CarPlayBoxLinkSession.A
+ import com.andrerinas.openheadunit.connection.carplaybox.CarPlayBoxLinkSession.Event
+ import com.andrerinas.openheadunit.connection.carplaybox.CarPlayBoxLinkSession.Phase
+ import com.andrerinas.openheadunit.connection.projection.ProjectionConnection
++import com.andrerinas.openheadunit.decoder.audio.MicPcmDecimator
+ import com.andrerinas.openheadunit.utils.AppLog
+ import com.andrerinas.openheadunit.utils.CarPlayDpiPolicy
+ import kotlinx.coroutines.CoroutineScope
+@@ -33,6 +34,14 @@ class CarPlayBoxManager(
      private val densityDpi: () -> Int,
      private val clock: () -> Long = { SystemClock.elapsedRealtime() },
      private val tickMs: Long = 250L,
@@ -519,7 +527,7 @@ index 668c10a..fd958ed 100644
  ) : CommManager.BoxKeyTarget {
  
      private val lifecycleLock = Any()
-@@ -42,6 +50,8 @@ class CarPlayBoxManager(
+@@ -42,16 +51,29 @@ class CarPlayBoxManager(
      @Volatile private var connection: ProjectionConnection? = null
      @Volatile private var live = false
      private var tickJob: Job? = null
@@ -528,7 +536,13 @@ index 668c10a..fd958ed 100644
      private var linkState = CarPlayBoxLinkSession.State()
      private var decoder = CarPlayBoxFrameCodec.Decoder()
      private val commandCounts = HashMap<Int, Int>()
-@@ -52,6 +62,14 @@ class CarPlayBoxManager(
+     private val audioDecodeTypes = HashMap<Int, Int>()
+     private var micOn = false
++    /** Both are the reader's; the microphone thread only reads the rate. */
++    private var callActive = false
++    @Volatile private var micDecodeType = CarPlayBoxMessages.DECODE_TYPE_MIC
+     private var encryptedLogged = false
+     private var lastVideoSize: Pair<Int, Int>? = null
      @Volatile private var touchFlags = 2
      @Volatile private var keyframeReason = "requested"
      private var readerThread: Thread? = null
@@ -543,7 +557,7 @@ index 668c10a..fd958ed 100644
  
      private val phaseFlow = MutableStateFlow<Phase>(Phase.Idle)
      val state: StateFlow<Phase> get() = phaseFlow
-@@ -60,6 +78,16 @@ class CarPlayBoxManager(
+@@ -60,6 +82,16 @@ class CarPlayBoxManager(
      private val boxBtNameFlow = MutableStateFlow<String?>(null)
      /** The name a wireless box shows to phones over Bluetooth, once the box has sent it. */
      val boxBtName: StateFlow<String?> get() = boxBtNameFlow
@@ -560,7 +574,7 @@ index 668c10a..fd958ed 100644
      private val hostUiRequestsFlow = MutableStateFlow(0)
      /** Incremented when the user taps the OEM "Return to Car" icon inside CarPlay on the dongle. */
      val hostUiRequests: StateFlow<Int> get() = hostUiRequestsFlow
-@@ -88,7 +116,11 @@ class CarPlayBoxManager(
+@@ -88,20 +120,38 @@ class CarPlayBoxManager(
              live = true
              exitedWithNoPhoneAt = null
              this.connection = connection
@@ -573,7 +587,10 @@ index 668c10a..fd958ed 100644
              decoder = CarPlayBoxFrameCodec.Decoder()
              commandCounts.clear()
              audioDecodeTypes.clear()
-@@ -97,11 +129,23 @@ class CarPlayBoxManager(
+             micOn = false
++            callActive = false
++            micDecodeType = CarPlayBoxMessages.DECODE_TYPE_MIC
+             encryptedLogged = false
              lastVideoSize = null
              videoSizeFlow.value = null
              boxBtNameFlow.value = null
@@ -597,7 +614,7 @@ index 668c10a..fd958ed 100644
          audioSink.open()
          scope.launch(Dispatchers.IO) {
              val opened = try { connection.connect() } catch (e: Exception) { false }
-@@ -111,7 +155,12 @@ class CarPlayBoxManager(
+@@ -111,7 +161,12 @@ class CarPlayBoxManager(
              }
              if (!live) return@launch
              startReader(connection)
@@ -611,7 +628,7 @@ index 668c10a..fd958ed 100644
              if (!live) tickJob?.cancel()
              feed(Event.Started)
          }
-@@ -161,7 +210,17 @@ class CarPlayBoxManager(
+@@ -161,7 +216,17 @@ class CarPlayBoxManager(
          boxUserExited = false
      }
  
@@ -629,7 +646,7 @@ index 668c10a..fd958ed 100644
          AppLog.i("CarPlayBox: surface ready ${width}x$height")
          keyframeReason = "surface ready"
          feed(Event.SurfaceReady)
-@@ -185,19 +244,55 @@ class CarPlayBoxManager(
+@@ -185,19 +250,55 @@ class CarPlayBoxManager(
          feed(Event.DecoderAskedKeyframe)
      }
  
@@ -688,7 +705,7 @@ index 668c10a..fd958ed 100644
                  if (n < 0) {
                      if (!conn.isConnected) break
                      try { Thread.sleep(20) } catch (_: InterruptedException) { break }
-@@ -224,15 +319,27 @@ class CarPlayBoxManager(
+@@ -224,22 +325,43 @@ class CarPlayBoxManager(
          } catch (e: Exception) {
              if (connection === conn) AppLog.e("CarPlayBox: read failed: ${e.message}")
          }
@@ -704,6 +721,7 @@ index 668c10a..fd958ed 100644
              CarPlayBoxMessages.TYPE_AUDIO -> handleAudio(frame.payload)
              CarPlayBoxMessages.TYPE_OPEN -> feed(Event.OpenEchoed)
 -            CarPlayBoxMessages.TYPE_PLUGGED -> feed(Event.PhoneConnected)
+-            CarPlayBoxMessages.TYPE_UNPLUGGED -> feed(Event.PhoneGone)
 +            CarPlayBoxMessages.TYPE_PLUGGED -> {
 +                val type = CarPlayBoxMessages.parsePluggedPhoneType(frame.payload)
 +                val kind = when (type) {
@@ -715,10 +733,13 @@ index 668c10a..fd958ed 100644
 +                feed(Event.PhoneKind(type == CarPlayBoxMessages.PHONE_TYPE_ANDROID_AUTO))
 +                feed(Event.PhoneConnected)
 +            }
-             CarPlayBoxMessages.TYPE_UNPLUGGED -> feed(Event.PhoneGone)
++            CarPlayBoxMessages.TYPE_UNPLUGGED -> {
++                callActive = false
++                feed(Event.PhoneGone)
++            }
              CarPlayBoxMessages.TYPE_SOFTWARE_VERSION ->
                  feed(Event.VersionSeen(CarPlayBoxMessages.parseSoftwareVersion(frame.payload)))
-@@ -240,6 +347,12 @@ class CarPlayBoxManager(
+             CarPlayBoxMessages.TYPE_BOX_BT_NAME -> {
                  val name = CarPlayBoxMessages.parseBoxName(frame.payload) ?: return
                  AppLog.i("CarPlayBox: box Bluetooth name $name")
                  boxBtNameFlow.value = name
@@ -731,26 +752,74 @@ index 668c10a..fd958ed 100644
              }
              CarPlayBoxMessages.TYPE_COMMAND -> {
                  val n = CarPlayBoxMessages.parseCommand(frame.payload) ?: return
-@@ -269,7 +382,17 @@ class CarPlayBoxManager(
+@@ -269,7 +391,23 @@ class CarPlayBoxManager(
  
      private fun handleAudio(payload: ByteArray) {
          val header = CarPlayBoxMessages.parseAudio(payload) ?: return
 -        if (header.command != null) return
 +        if (header.command != null) {
 +            audioSink.command(header.command)
++            followMicState(header.command, header.decodeType)
 +            // The box announces the assistant and calls here; commands 1 and 2 do not always come.
 +            when (header.command) {
 +                CarPlayBoxMessages.AUDIO_CMD_CALL_START, CarPlayBoxMessages.AUDIO_CMD_ASSISTANT_START ->
 +                    feed(Event.BoxCommand(CarPlayBoxLinkSession.BOX_CMD_RECORD_START))
-+                CarPlayBoxMessages.AUDIO_CMD_CALL_STOP, CarPlayBoxMessages.AUDIO_CMD_ASSISTANT_STOP ->
++                CarPlayBoxMessages.AUDIO_CMD_INPUT_CONFIG ->
++                    if (callActive) feed(Event.BoxCommand(CarPlayBoxLinkSession.BOX_CMD_RECORD_START))
++                CarPlayBoxMessages.AUDIO_CMD_CALL_STOP ->
 +                    feed(Event.BoxCommand(CarPlayBoxLinkSession.BOX_CMD_RECORD_STOP))
++                // A call placed through the assistant starts before the assistant ends.
++                CarPlayBoxMessages.AUDIO_CMD_ASSISTANT_STOP ->
++                    if (!callActive) feed(Event.BoxCommand(CarPlayBoxLinkSession.BOX_CMD_RECORD_STOP))
 +            }
 +            return
 +        }
          val channel = CarPlayBoxAudioRouting.channelFor(header.decodeType, header.audioType) ?: return
          val format = CarPlayBoxAudioFormat.forDecodeType(header.decodeType) ?: return
          if (audioDecodeTypes[channel] != header.decodeType) {
-@@ -304,8 +427,17 @@ class CarPlayBoxManager(
+@@ -282,6 +420,41 @@ class CarPlayBoxManager(
+         if (len > 0) audioSink.write(channel, payload, CarPlayBoxMessages.AUDIO_HEADER_SIZE, len)
+     }
+ 
++    /** Keeps whether a call is up and the microphone rate the box wants. The input config decides the rate. */
++    private fun followMicState(command: Int, decodeType: Int) {
++        val narrow = decodeType == CarPlayBoxMessages.DECODE_TYPE_MIC_CALL
++        when (command) {
++            CarPlayBoxMessages.AUDIO_CMD_INPUT_CONFIG ->
++                micDecodeType = if (narrow) decodeType else CarPlayBoxMessages.DECODE_TYPE_MIC
++            CarPlayBoxMessages.AUDIO_CMD_CALL_START -> {
++                callActive = true
++                if (narrow) micDecodeType = decodeType
++            }
++            CarPlayBoxMessages.AUDIO_CMD_CALL_STOP -> {
++                callActive = false
++                micDecodeType = CarPlayBoxMessages.DECODE_TYPE_MIC
++            }
++            CarPlayBoxMessages.AUDIO_CMD_ASSISTANT_START ->
++                if (!callActive) micDecodeType = CarPlayBoxMessages.DECODE_TYPE_MIC
++            else -> return
++        }
++        AppLog.i("CarPlayBox: audio command $command, decode type $decodeType, microphone at type $micDecodeType")
++    }
++
++    /** One recording, always 16 kHz from the unit, halved while the box wants a call's 8 kHz. */
++    private fun micSender(): (ByteArray, Int) -> Unit {
++        val halver = MicPcmDecimator(2)
++        return { buf, len ->
++            if (micDecodeType == CarPlayBoxMessages.DECODE_TYPE_MIC_CALL) {
++                val half = ByteArray(halver.outputCapacity(len))
++                val n = halver.decimate(buf, len, half)
++                if (n > 0) send(CarPlayBoxMessages.micAudio(half, n, CarPlayBoxMessages.DECODE_TYPE_MIC_CALL))
++            } else {
++                send(CarPlayBoxMessages.micAudio(buf, len))
++            }
++        }
++    }
++
+     private fun feed(event: Event) {
+         val actions: List<Action>
+         synchronized(reducerLock) {
+@@ -304,8 +477,17 @@ class CarPlayBoxManager(
                  val wMm = CarPlayDpiPolicy.physicalMm(w, dpi)
                  val hMm = CarPlayDpiPolicy.physicalMm(h, dpi)
                  AppLog.i("CarPlayBox: screen size ${w}x$h at $dpi dpi, sending ${wMm}x$hMm mm")
@@ -770,7 +839,7 @@ index 668c10a..fd958ed 100644
                  send(CarPlayBoxMessages.command(CarPlayBoxMessages.CMD_AUDIO_OVER_USB))
              }
              Action.SendOpen -> {
-@@ -316,7 +448,19 @@ class CarPlayBoxManager(
+@@ -316,10 +498,22 @@ class CarPlayBoxManager(
                  AppLog.i("CarPlayBox: keyframe requested ($keyframeReason)")
                  send(CarPlayBoxMessages.command(CarPlayBoxMessages.CMD_KEYFRAME))
              }
@@ -790,8 +859,12 @@ index 668c10a..fd958ed 100644
 +            Action.MicOn -> if (!micOn && ownMic) {
                  micOn = true
                  AppLog.i("CarPlayBox: microphone on")
-                 mic.start { buf, len -> send(CarPlayBoxMessages.micAudio(buf, len)) }
-@@ -328,6 +472,7 @@ class CarPlayBoxManager(
+-                mic.start { buf, len -> send(CarPlayBoxMessages.micAudio(buf, len)) }
++                mic.start(micSender())
+             }
+             Action.MicOff -> if (micOn) {
+                 micOn = false
+@@ -328,6 +522,7 @@ class CarPlayBoxManager(
              }
              Action.RequestHostUi -> {
                  AppLog.i("CarPlayBox: box requested host UI (OEM icon tapped)")
@@ -799,7 +872,7 @@ index 668c10a..fd958ed 100644
                  hostUiRequestsFlow.value = hostUiRequestsFlow.value + 1
              }
              Action.RaiseScreen -> screenRaisesFlow.value = screenRaisesFlow.value + 1
-@@ -346,6 +491,7 @@ class CarPlayBoxManager(
+@@ -346,6 +541,7 @@ class CarPlayBoxManager(
              for (chunk in CarPlayBoxFrameCodec.chunks(frame)) {
                  if (conn.sendBlocking(chunk, chunk.size, WRITE_TIMEOUT_MS) < 0) {
                      AppLog.w("CarPlayBox: write failed")
@@ -807,7 +880,7 @@ index 668c10a..fd958ed 100644
                      return
                  }
              }
-@@ -354,5 +500,6 @@ class CarPlayBoxManager(
+@@ -354,5 +550,6 @@ class CarPlayBoxManager(
  
      private companion object {
          const val WRITE_TIMEOUT_MS = 2000
@@ -815,10 +888,10 @@ index 668c10a..fd958ed 100644
      }
  }
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt
-index ba96b04..c5c8788 100644
+index ba96b04..3c3422d 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt
-@@ -23,12 +23,37 @@ object CarPlayBoxMessages {
+@@ -23,12 +23,41 @@ object CarPlayBoxMessages {
      const val TYPE_SOFTWARE_VERSION = 0xCC
  
      const val CMD_MIC_CAR = 7
@@ -844,6 +917,8 @@ index ba96b04..c5c8788 100644
 +    const val PHONE_TYPE_CARPLAY = 3
 +    const val PHONE_TYPE_ANDROID_AUTO = 5
 +
++    /** The rate the microphone must have, as the decode type of the same frame. */
++    const val AUDIO_CMD_INPUT_CONFIG = 3
 +    const val AUDIO_CMD_CALL_START = 4
 +    const val AUDIO_CMD_CALL_STOP = 5
 +    const val AUDIO_CMD_ASSISTANT_START = 8
@@ -851,12 +926,14 @@ index ba96b04..c5c8788 100644
 +
      const val AUDIO_TYPE_MIC = 3
      const val DECODE_TYPE_MIC = 5
++    /** 8 kHz mono: Android Auto calls. The box drops a call microphone at any other rate. */
++    const val DECODE_TYPE_MIC_CALL = 3
 +    /** 20 ms at 16 kHz mono, the size the apps known to work with Android Auto on this box send. */
 +    const val MIC_PACKET_BYTES = 640
      const val PHONE_WORK_MODE_CARPLAY = 2
      const val VIDEO_HEADER_SIZE = 20
      const val AUDIO_HEADER_SIZE = 12
-@@ -49,6 +74,37 @@ object CarPlayBoxMessages {
+@@ -49,6 +78,37 @@ object CarPlayBoxMessages {
              """{"screenPhysicalW":$widthMm,"screenPhysicalH":$heightMm}""".toByteArray(Charsets.UTF_8),
          )
  
@@ -894,6 +971,18 @@ index ba96b04..c5c8788 100644
      fun heartbeat(): ByteArray = CarPlayBoxFrameCodec.encode(TYPE_HEARTBEAT)
  
      fun command(n: Int): ByteArray =
+@@ -66,9 +126,9 @@ object CarPlayBoxMessages {
+     fun touch(action: Int, x: Int, y: Int, flags: Int): ByteArray =
+         CarPlayBoxFrameCodec.encode(TYPE_TOUCH, le(16).putInt(action).putInt(x).putInt(y).putInt(flags).array())
+ 
+-    fun micAudio(pcm: ByteArray, length: Int = pcm.size): ByteArray {
++    fun micAudio(pcm: ByteArray, length: Int = pcm.size, decodeType: Int = DECODE_TYPE_MIC): ByteArray {
+         val b = le(AUDIO_HEADER_SIZE + length)
+-        b.putInt(DECODE_TYPE_MIC).putFloat(0.0f).putInt(AUDIO_TYPE_MIC).put(pcm, 0, length)
++        b.putInt(decodeType).putFloat(0.0f).putInt(AUDIO_TYPE_MIC).put(pcm, 0, length)
+         return CarPlayBoxFrameCodec.encode(TYPE_AUDIO, b.array())
+     }
+ 
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxName.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxName.kt
 new file mode 100644
 index 0000000..ae9e25e
@@ -4300,7 +4389,7 @@ index d92f773..f1c0508 100644
      fun `two keyframe asks 400 ms apart give one request`() {
          val run = started()
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManagerTest.kt b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManagerTest.kt
-index cf9fce5..1668118 100644
+index cf9fce5..be2c7b7 100644
 --- a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManagerTest.kt
 +++ b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManagerTest.kt
 @@ -4,6 +4,7 @@ import com.andrerinas.openheadunit.aap.protocol.Channel
@@ -4359,7 +4448,7 @@ index cf9fce5..1668118 100644
      @After
      fun tearDown() {
          manager.stop("test over")
-@@ -210,6 +220,39 @@ class CarPlayBoxManagerTest {
+@@ -210,6 +220,78 @@ class CarPlayBoxManagerTest {
          waitFor("mic off") { !mic.running }
      }
  
@@ -4396,10 +4485,49 @@ index cf9fce5..1668118 100644
 +        }
 +    }
 +
++    @Test
++    fun `an Android Auto call gets the microphone at 8 kHz and the assistant after it at 16 kHz`() {
++        val box = begin()
++        fun sent(): ByteBuffer {
++            mic.onData!!.invoke(ByteArray(640) { if (it % 2 == 0) 100 else 0 }, 640)
++            return ByteBuffer.wrap(box.written.last { it[8].toInt() == 7 }).order(ByteOrder.LITTLE_ENDIAN)
++        }
++        box.push(audioFrame(5, 1, byteArrayOf(4)))
++        waitFor("mic on") { mic.running }
++        box.push(audioFrame(3, 1, byteArrayOf(3)))
++        waitFor("8 kHz") { logs.any { it.contains("microphone at type 3") } }
++        val call = sent()
++        assertEquals(3, call.getInt(16))
++        assertEquals(3, call.getInt(24))
++        assertEquals(16 + 12 + 320, call.capacity())
++        assertEquals(100, call.getShort(28).toInt())
++        box.push(audioFrame(3, 1, byteArrayOf(5)))
++        waitFor("mic off") { !mic.running }
++        box.push(audioFrame(5, 1, byteArrayOf(8)))
++        waitFor("mic on again") { mic.running }
++        val assistant = sent()
++        assertEquals(5, assistant.getInt(16))
++        assertEquals(16 + 12 + 640, assistant.capacity())
++    }
++
++    @Test
++    fun `the end of the assistant leaves the microphone on for the call it placed`() {
++        val box = begin()
++        box.push(audioFrame(5, 1, byteArrayOf(8)))
++        waitFor("mic on") { mic.running }
++        box.push(audioFrame(3, 1, byteArrayOf(4)))
++        box.push(audioFrame(5, 1, byteArrayOf(9)))
++        box.push(boxCommand(9999))
++        waitFor("all read") { logs.any { it.contains("box command 9999") } }
++        assertTrue(mic.running)
++        box.push(audioFrame(3, 1, byteArrayOf(5)))
++        waitFor("mic off") { !mic.running }
++    }
++
      @Test
      fun `a decoder keyframe callback writes one command 12 and two within a second write one`() {
          val box = begin()
-@@ -457,4 +500,142 @@ class CarPlayBoxManagerTest {
+@@ -457,4 +539,142 @@ class CarPlayBoxManagerTest {
          manager.stop("service ending")
          assertFalse(CarPlayBoxPolicy.phoneLeftPlugged(true, manager.state.value))
      }
