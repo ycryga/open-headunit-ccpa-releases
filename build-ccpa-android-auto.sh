@@ -42,7 +42,7 @@ find "$PWD/app/build/outputs/apk/github/release" -name '*.apk'
 exit 0
 __PATCH__
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 68a31d6..276b8b4 100644
+index 68a31d6..588d509 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -93,11 +93,11 @@ android {
@@ -55,8 +55,8 @@ index 68a31d6..276b8b4 100644
          targetSdk = 36
 -        versionCode = 134
 -        versionName = "4.2.3"
-+        versionCode = 146
-+        versionName = "4.2.3-ccpa13"
++        versionCode = 147
++        versionName = "4.2.3-ccpa14"
          setProperty("archivesBaseName", "${applicationId}_${versionName}")
          testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
          multiDexEnabled = true
@@ -1220,10 +1220,75 @@ index 554777e..d2cdac0 100644
          /** The box the attach screen handed to a stopped service, until its session starts. */
          @Volatile var backgroundBox: String? = null
  
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/AppDrawerFragment.kt b/app/src/main/java/com/andrerinas/openheadunit/main/AppDrawerFragment.kt
+index 8e97638..4a8a42e 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/main/AppDrawerFragment.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/main/AppDrawerFragment.kt
+@@ -418,7 +418,11 @@ class AppDrawerFragment : DialogFragment() {
+         PopupMenu(requireContext(), anchor).apply {
+             menu.add(R.string.home_add_to_favorites).setOnMenuItemClickListener {
+                 val settings = App.provide(requireContext()).settings
+-                val updated = FavoriteAppsPolicy.add(settings.homeFavoriteApps, item.favoriteTarget())
++                val slots = settings.homeFavoriteApps
++                val row = slots.take(FavoriteAppsPolicy.SLOT_COUNT)
++                val bar = slots.drop(FavoriteAppsPolicy.SLOT_COUNT)
++                val updated = if (item.favoriteTarget() in bar) slots
++                    else FavoriteAppsPolicy.add(row, item.favoriteTarget())?.plus(bar)
+                 if (updated == null) {
+                     ToastUtils.showToast(requireContext(), R.string.home_favorites_full, Toast.LENGTH_LONG)
+                 } else {
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/FavoriteAppsPolicy.kt b/app/src/main/java/com/andrerinas/openheadunit/main/FavoriteAppsPolicy.kt
+index 043c3c0..1a3043f 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/main/FavoriteAppsPolicy.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/main/FavoriteAppsPolicy.kt
+@@ -25,6 +25,9 @@ object FavoriteAppsPolicy {
+ 
+     const val SLOT_COUNT = 4
+ 
++    /** The slots in the side bar. They follow the row's in Settings.homeFavoriteApps. */
++    const val BAR_SLOT_COUNT = 3
++
+     private const val SEPARATOR = ","
+     private const val SHORTCUT_SEPARATOR = "|"
+     private const val ESCAPED_SEPARATOR = "%2C"
+@@ -51,10 +54,20 @@ object FavoriteAppsPolicy {
+         else -> SlotState.GONE
+     }
+ 
+-    /** Always [SLOT_COUNT] slots, whatever was stored, so a corrupt value never breaks the row. */
+-    fun decode(stored: String): List<FavoriteTarget> =
+-        stored.split(SEPARATOR).map { decodeEntry(it.trim()) }.take(SLOT_COUNT)
+-            .let { it + List(SLOT_COUNT - it.size) { FavoriteTarget.Empty } }
++    /**
++     * Which bar slots show: the ones that hold an app and a single "+". Each connection tile in the
++     * bar takes the place of one, so the bar's tiles stay large enough to hit.
++     */
++    fun shownBarSlots(bar: List<FavoriteTarget>, connectionTiles: Int): Set<Int> {
++        val filled = bar.indices.filter { bar[it] != FavoriteTarget.Empty }
++        val free = bar.indexOf(FavoriteTarget.Empty)
++        return (filled + listOfNotNull(free.takeIf { it >= 0 })).take(maxOf(0, BAR_SLOT_COUNT - connectionTiles)).toSet()
++    }
++
++    /** Always [count] slots, whatever was stored, so a corrupt value never breaks the row. */
++    fun decode(stored: String, count: Int = SLOT_COUNT): List<FavoriteTarget> =
++        stored.split(SEPARATOR).map { decodeEntry(it.trim()) }.take(count)
++            .let { it + List(count - it.size) { FavoriteTarget.Empty } }
+ 
+     private fun decodeEntry(entry: String): FavoriteTarget {
+         if (entry.isEmpty()) return FavoriteTarget.Empty
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/HomeFragment.kt b/app/src/main/java/com/andrerinas/openheadunit/main/HomeFragment.kt
-index adf35f3..1af8a6f 100644
+index adf35f3..19d2221 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/main/HomeFragment.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/main/HomeFragment.kt
+@@ -236,7 +236,7 @@ class HomeFragment : Fragment() {
+         sidebarAppsButton = container.findViewById(R.id.sidebar_apps_button)
+         primaryAction = container.findViewById(R.id.home_primary_action)
+         primaryCancel = container.findViewById(R.id.home_primary_cancel)
+-        favoriteSlots = HomeUiHelper.favoriteSlotIds.mapNotNull { container.findViewById(it) }
++        favoriteSlots = (HomeUiHelper.favoriteSlotIds + HomeUiHelper.barSlotIds).mapNotNull { container.findViewById(it) }
+         pageCount = 1
+         widgetRowOverflows = false
+         // A fit still waiting on the previous view would never run, and block every later one.
 @@ -306,6 +306,11 @@ class HomeFragment : Fragment() {
                  AapService.scanningState.collect { renderHome() }
              }
@@ -1236,8 +1301,15 @@ index adf35f3..1af8a6f 100644
  
          // The card and the tiles tell the bring-up now, so they follow the tracker the pill reads.
          viewLifecycleOwner.lifecycleScope.launch {
-@@ -562,7 +567,8 @@ class HomeFragment : Fragment() {
+@@ -560,9 +565,15 @@ class HomeFragment : Fragment() {
+             decision, chosen, HomePagesPolicy.barCarriesEveryConnection(pageCount)
+         )
          HomeUiHelper.applyBar(ctx, root, appSettings, barConnections, palette, decision.tiles)
++        HomeUiHelper.applyBarApps(root, if (appSettings.isCarLauncherActive && appSettings.showHomeFavoriteApps) {
++            FavoriteAppsPolicy.shownBarSlots(
++                appSettings.homeFavoriteApps.drop(FavoriteAppsPolicy.SLOT_COUNT), barConnections.size
++            )
++        } else emptySet())
          HomeUiHelper.applyPrimaryCard(
              ctx, root, appSettings, decision, usbPhone?.let { phoneName(it) }, reconnectSecondsLeft, palette,
 -            networkLine = ConnectionStageTracker.network.value?.let { networkText(it) }
@@ -1246,6 +1318,33 @@ index adf35f3..1af8a6f 100644
          )
          HomeUiHelper.fitDriverBar(root, appSettings.homeButtonScalePercent)
          val waiting = homeWifiStatus?.isWaitingForHotspot == true
+@@ -1251,7 +1262,7 @@ class HomeFragment : Fragment() {
+     /** [available] is false for a shortcut that is kept but cannot be read outside the home role. */
+     private data class FavoriteApp(val label: CharSequence, val icon: Drawable, val available: Boolean = true)
+ 
+-    /** Loads only the four favorites, off the main thread: the drawer's full list is not needed here. */
++    /** Loads only the favorites, off the main thread: the drawer's full list is not needed here. */
+     private fun loadFavorites() {
+         val ctx = requireContext().applicationContext
+         val pm = ctx.packageManager
+@@ -1259,13 +1270,16 @@ class HomeFragment : Fragment() {
+         val targets = appSettings.homeFavoriteApps
+         viewLifecycleOwner.lifecycleScope.launch {
+             val apps = withContext(Dispatchers.IO) { targets.map { loadFavorite(ctx, pm, it) } }
+-            apps.forEachIndexed { slot, app -> bindFavorite(favoriteSlots[slot], app) }
++            // The portrait bar has no slots of its own.
++            apps.forEachIndexed { slot, app -> favoriteSlots.getOrNull(slot)?.let { bindFavorite(it, app) } }
+             // An uninstalled app, or a shortcut the app dropped, frees its slot so "Add to
+             // favorites" fills the "+" the user sees.
+             val gone = targets.indices.filter { targets[it] != FavoriteTarget.Empty && apps[it] == null }
+             if (gone.isNotEmpty()) {
+                 appSettings.homeFavoriteApps = gone.fold(targets) { slots, slot -> FavoriteAppsPolicy.remove(slots, slot) }
+             }
++            // The bar shows only its filled slots and one "+", so a freed one changes it.
++            renderHome()
+         }
+     }
+ 
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/HomeShadeSwipe.kt b/app/src/main/java/com/andrerinas/openheadunit/main/HomeShadeSwipe.kt
 new file mode 100644
 index 0000000..9c4e603
@@ -1978,7 +2077,7 @@ index 0000000..5094053
 +    }
 +}
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/HomeUiHelper.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/HomeUiHelper.kt
-index 09963d1..af28462 100644
+index 09963d1..f724c81 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/utils/HomeUiHelper.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/utils/HomeUiHelper.kt
 @@ -37,6 +37,7 @@ import androidx.annotation.IdRes
@@ -1989,7 +2088,61 @@ index 09963d1..af28462 100644
  import com.andrerinas.openheadunit.connection.ConnectionStage
  import com.andrerinas.openheadunit.main.BarFitPolicy
  import com.andrerinas.openheadunit.main.HomeColorPolicy
-@@ -547,15 +548,18 @@ object HomeUiHelper {
+@@ -90,7 +91,10 @@ object HomeUiHelper {
+         R.id.favorite_slot_1, R.id.favorite_slot_2, R.id.favorite_slot_3, R.id.favorite_slot_4
+     )
+ 
+-    private val scaledTiles = listOf(
++    /** The driver's own apps in the side bar. The portrait bar has none. */
++    val barSlotIds = listOf(R.id.bar_slot_1, R.id.bar_slot_2, R.id.bar_slot_3)
++
++    private val scaledTiles = barSlotIds + listOf(
+         R.id.usb_button, R.id.wifi_button, R.id.self_mode_button, R.id.settings_button, R.id.exit_button,
+         R.id.sidebar_apps_button,
+         // The scroll view keeps the tiles' width, so it scales with them.
+@@ -101,7 +105,7 @@ object HomeUiHelper {
+      * What [fitDriverBar] shrinks: every tile in the bar, Exit included. Exit has its label under
+      * the icon like the others, so it stays readable at the smallest scale too.
+      */
+-    private val fittedTiles = listOf(
++    private val fittedTiles = barSlotIds + listOf(
+         R.id.usb_button, R.id.wifi_button, R.id.self_mode_button, R.id.settings_button, R.id.exit_button,
+         R.id.sidebar_apps_button,
+         R.id.home_bar_scroll
+@@ -267,7 +271,7 @@ object HomeUiHelper {
+                 setStroke(dp(context, 6), palette.countdownRing)
+             }
+         }
+-        favoriteSlotIds.mapNotNull { rootView.findViewById<ViewGroup>(it) }.forEach {
++        (favoriteSlotIds + barSlotIds).mapNotNull { rootView.findViewById<ViewGroup>(it) }.forEach {
+             paintFavoriteSlot(context, it, it.getTag(R.id.home_favorite_filled) == true, palette)
+         }
+     }
+@@ -434,6 +438,13 @@ object HomeUiHelper {
+         rootView.setTag(R.id.home_bar_fit, null)
+     }
+ 
++    /** Shows the side bar's own apps. [fitDriverBar] has to run after it. */
++    fun applyBarApps(rootView: View, shown: Set<Int>) {
++        barSlotIds.forEachIndexed { slot, id ->
++            rootView.findViewById<View>(id)?.visibility = if (slot in shown) View.VISIBLE else View.GONE
++        }
++    }
++
+     /**
+      * Shrinks the bar tiles when the screen is too short for them at their current size, which is
+      * what keeps the pinned Exit tile on screen: without it Exit was the child that got clipped.
+@@ -466,7 +477,8 @@ object HomeUiHelper {
+             scale(view, tileScale)
+             (view as? ViewGroup)?.let { scaleTileContent(it, tileScale) }
+         }
+-        widenForWholeWords(rootView, visible + listOfNotNull(exit))
++        // An app's name comes later and can be any length, so it never sets the bar's width.
++        widenForWholeWords(rootView, visible.filterNot { it.id in barSlotIds } + listOfNotNull(exit))
+     }
+ 
+     /**
+@@ -547,15 +559,18 @@ object HomeUiHelper {
          secondsLeft: Int,
          palette: Palette,
          /** The WiFi Direct group, shown under the step while a connection comes up. */
@@ -2012,7 +2165,7 @@ index 09963d1..af28462 100644
  
          val kicker = rootView.findViewById<TextView>(R.id.home_primary_kicker)
          val title = rootView.findViewById<TextView>(R.id.home_primary_title)
-@@ -573,7 +577,20 @@ object HomeUiHelper {
+@@ -573,7 +588,20 @@ object HomeUiHelper {
          val titleText: String
          val subtitleText: String?
          val actionLabel: String
@@ -2048,7 +2201,7 @@ index 0838e0b..b61d712 100644
          } catch (e: Exception) {
              AppLog.w("LogExporter: could not write the session banner into ${file.name}: ${e.message}")
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt
-index efa5cf9..6b8d027 100644
+index efa5cf9..7bbc7cc 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt
 @@ -1030,9 +1030,15 @@ class Settings(private val context: Context) {
@@ -2068,11 +2221,39 @@ index efa5cf9..6b8d027 100644
      /** Opens an iPhone itself, with no box. Off until an iPhone round passes. */
      var carPlayNativeEnabled: Boolean
          get() = prefs.getBoolean("carplay-native-enabled", false)
+@@ -2252,10 +2258,16 @@ class Settings(private val context: Context) {
+             prefs.edit().putInt("home-button-scale-percent", valid).apply()
+         }
+ 
+-    /** What each favorite slot holds, in slot order. See [FavoriteAppsPolicy]. */
++    /** What each favorite slot holds: the row's slots, then the side bar's. See [FavoriteAppsPolicy]. */
+     var homeFavoriteApps: List<FavoriteTarget>
+-        get() = FavoriteAppsPolicy.decode(prefs.getString("home-favorite-apps", "") ?: "")
+-        set(value) { prefs.edit().putString("home-favorite-apps", FavoriteAppsPolicy.encode(value)).apply() }
++        get() = FavoriteAppsPolicy.decode(prefs.getString("home-favorite-apps", "") ?: "") +
++            FavoriteAppsPolicy.decode(prefs.getString("home-bar-apps", "") ?: "", FavoriteAppsPolicy.BAR_SLOT_COUNT)
++        set(value) {
++            prefs.edit()
++                .putString("home-favorite-apps", FavoriteAppsPolicy.encode(value.take(FavoriteAppsPolicy.SLOT_COUNT)))
++                .putString("home-bar-apps", FavoriteAppsPolicy.encode(value.drop(FavoriteAppsPolicy.SLOT_COUNT)))
++                .apply()
++        }
+ 
+     /** The one-time hint on the launcher home that a touch and hold on an empty spot adds pages. */
+     var homePagesHintShown: Boolean
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/SettingsBackupManager.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/SettingsBackupManager.kt
-index 056c5e2..2caf850 100644
+index 056c5e2..37fcd38 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/utils/SettingsBackupManager.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/utils/SettingsBackupManager.kt
-@@ -260,6 +260,7 @@ object SettingsBackupManager {
+@@ -99,6 +99,7 @@ object SettingsBackupManager {
+         "custom-wifi-button-color" to ValueType.INT,
+         "home-button-scale-percent" to ValueType.INT,
+         "home-favorite-apps" to ValueType.STRING,
++        "home-bar-apps" to ValueType.STRING,
+         "show-home-favorite-apps" to ValueType.BOOLEAN,
+         "show-home-widgets" to ValueType.BOOLEAN,
+         "home-surface-opacity-percent" to ValueType.INT,
+@@ -260,6 +261,7 @@ object SettingsBackupManager {
          "auto-request-usb-permission" to ValueType.BOOLEAN,
          "usb-wireless-dongle" to ValueType.BOOLEAN,
          "carplay-box-enabled" to ValueType.BOOLEAN,
@@ -2165,6 +2346,32 @@ index c46c84a..9149cee 100644
      </LinearLayout>
  
  </FrameLayout>
+diff --git a/app/src/main/res/layout/fragment_home.xml b/app/src/main/res/layout/fragment_home.xml
+index eef1843..64373c8 100644
+--- a/app/src/main/res/layout/fragment_home.xml
++++ b/app/src/main/res/layout/fragment_home.xml
+@@ -90,6 +90,21 @@
+                         android:text="@string/settings" />
+                 </LinearLayout>
+ 
++                <include
++                    android:id="@+id/bar_slot_1"
++                    layout="@layout/item_home_bar_app"
++                    android:visibility="gone" />
++
++                <include
++                    android:id="@+id/bar_slot_2"
++                    layout="@layout/item_home_bar_app"
++                    android:visibility="gone" />
++
++                <include
++                    android:id="@+id/bar_slot_3"
++                    layout="@layout/item_home_bar_app"
++                    android:visibility="gone" />
++
+                 <View
+                     android:layout_width="0dp"
+                     android:layout_height="0dp"
 diff --git a/app/src/main/res/layout/fragment_settings.xml b/app/src/main/res/layout/fragment_settings.xml
 index e50ced1..89cb38a 100644
 --- a/app/src/main/res/layout/fragment_settings.xml
@@ -2210,6 +2417,27 @@ index e50ced1..89cb38a 100644
 +    <include layout="@layout/layout_settings_save_bar" />
 +
  </LinearLayout>
+diff --git a/app/src/main/res/layout/item_home_bar_app.xml b/app/src/main/res/layout/item_home_bar_app.xml
+new file mode 100644
+index 0000000..50bf1c6
+--- /dev/null
++++ b/app/src/main/res/layout/item_home_bar_app.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- One of the driver's own apps in the side bar: a favorite slot the size of the bar's other tiles. -->
++<LinearLayout
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:app="http://schemas.android.com/apk/res-auto"
++    style="@style/HomeTile">
++    <ImageView
++        android:id="@+id/favorite_icon"
++        style="@style/HomeTileIcon"
++        app:srcCompat="@drawable/ic_add_white" />
++    <com.andrerinas.openheadunit.view.WordFitTextView
++        android:id="@+id/favorite_label"
++        style="@style/HomeTileLabel.Wrap"
++        android:text="@string/home_add_favorite" />
++</LinearLayout>
 diff --git a/app/src/main/res/layout/layout_setting_item.xml b/app/src/main/res/layout/layout_setting_item.xml
 index d9f3432..95e4de1 100644
 --- a/app/src/main/res/layout/layout_setting_item.xml
@@ -3735,6 +3963,95 @@ index 0000000..114e169
 +        for (type in 0..0xCC) step(type)
 +    }
 +}
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/main/FavoriteAppsPolicyTest.kt b/app/src/test/java/com/andrerinas/openheadunit/main/FavoriteAppsPolicyTest.kt
+index 1337452..b53c3c5 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/main/FavoriteAppsPolicyTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/main/FavoriteAppsPolicyTest.kt
+@@ -146,6 +146,21 @@ class FavoriteAppsPolicyTest {
+         )
+     }
+ 
++    @Test
++    fun `the bar shows its apps and one plus`() {
++        val e = FavoriteTarget.Empty
++        assertEquals(setOf(0), FavoriteAppsPolicy.shownBarSlots(listOf(e, e, e), 0))
++        assertEquals(setOf(0, 2), FavoriteAppsPolicy.shownBarSlots(listOf(e, e, app("radio")), 0))
++        assertEquals(setOf(0, 1, 2), FavoriteAppsPolicy.shownBarSlots(listOf(app("a"), app("b"), app("c")), 0))
++    }
++
++    @Test
++    fun `each connection button in the bar takes the place of an app, the plus first`() {
++        val bar = listOf(FavoriteTarget.Empty, app("radio"), FavoriteTarget.Empty)
++        assertEquals(setOf(1), FavoriteAppsPolicy.shownBarSlots(bar, 2))
++        assertEquals(emptySet<Int>(), FavoriteAppsPolicy.shownBarSlots(bar, 3))
++    }
++
+     @Test
+     fun `an uninstalled app frees its shortcut even when shortcuts cannot be read`() {
+         assertEquals(
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/main/HomeBarAppsTest.kt b/app/src/test/java/com/andrerinas/openheadunit/main/HomeBarAppsTest.kt
+new file mode 100644
+index 0000000..7128913
+--- /dev/null
++++ b/app/src/test/java/com/andrerinas/openheadunit/main/HomeBarAppsTest.kt
+@@ -0,0 +1,57 @@
++package com.andrerinas.openheadunit.main
++
++import android.app.Application
++import android.view.View
++import android.widget.FrameLayout
++import androidx.appcompat.app.AppCompatActivity
++import com.andrerinas.openheadunit.R
++import com.andrerinas.openheadunit.utils.HomeUiHelper
++import com.andrerinas.openheadunit.utils.Settings
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.Robolectric
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++
++@RunWith(RobolectricTestRunner::class)
++@Config(application = Application::class, sdk = [27], qualifiers = "w1024dp-h600dp-land-mdpi")
++class HomeBarAppsTest {
++
++    @Test
++    fun `apps saved before the bar had slots stay in the row, and the bar keeps its own`() {
++        val context = RuntimeEnvironment.getApplication()
++        val settings = Settings(context)
++        settings.homeFavoriteApps = listOf(FavoriteTarget.App("bluetooth"), FavoriteTarget.App("radio"))
++        assertEquals(7, settings.homeFavoriteApps.size)
++        settings.homeFavoriteApps = FavoriteAppsPolicy.place(settings.homeFavoriteApps, 5, FavoriteTarget.App("radio"))
++        val expected = MutableList<FavoriteTarget>(7) { FavoriteTarget.Empty }
++        expected[0] = FavoriteTarget.App("bluetooth")
++        expected[5] = FavoriteTarget.App("radio")
++        assertEquals(expected, Settings(context).homeFavoriteApps)
++    }
++
++    @Test
++    fun `a full bar keeps every button on the screen`() {
++        val activity = Robolectric.buildActivity(AppCompatActivity::class.java)
++            .also { it.get().setTheme(R.style.AppTheme) }.setup().get()
++        val root = FrameLayout(activity)
++        activity.layoutInflater.inflate(R.layout.fragment_home, root, true)
++        listOf(R.id.usb_button, R.id.wifi_button, R.id.self_mode_button, R.id.exit_button)
++            .forEach { root.findViewById<View>(it).visibility = View.GONE }
++        root.findViewById<View>(R.id.sidebar_apps_button).visibility = View.VISIBLE
++        HomeUiHelper.applyBarApps(root, setOf(0, 1, 2))
++        repeat(3) {
++            root.measure(View.MeasureSpec.makeMeasureSpec(1024, View.MeasureSpec.EXACTLY),
++                View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY))
++            root.layout(0, 0, 1024, 600)
++            HomeUiHelper.fitDriverBar(root, 100)
++        }
++        val tiles = root.findViewById<View>(R.id.home_bar_tiles)
++        val scroll = root.findViewById<View>(R.id.home_bar_scroll)
++        assertTrue("${tiles.height} in ${scroll.height}", tiles.height <= scroll.height)
++        assertTrue(root.findViewById<View>(R.id.bar_slot_3).height >= 80)
++    }
++}
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/main/HomeBoxCardTest.kt b/app/src/test/java/com/andrerinas/openheadunit/main/HomeBoxCardTest.kt
 new file mode 100644
 index 0000000..3a3bac7
@@ -4009,6 +4326,18 @@ index 0000000..6c8216f
 +        }
 +    }
 +}
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/utils/SettingsBackupManagerTest.kt b/app/src/test/java/com/andrerinas/openheadunit/utils/SettingsBackupManagerTest.kt
+index 54d2425..ef73971 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/utils/SettingsBackupManagerTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/utils/SettingsBackupManagerTest.kt
+@@ -97,6 +97,7 @@ class SettingsBackupManagerTest {
+             "home-button-scale-percent" to 80,
+             "custom-usb-button-color" to -1234567,
+             "home-favorite-apps" to "[]",
++            "home-bar-apps" to "radio",
+             "show-home-widgets" to false,
+             "home-surface-opacity-percent" to 75,
+             "show-home-clock" to true,
 diff --git a/contract/src/main/java/com/andrerinas/openheadunit/contract/HeadUnitIntent.kt b/contract/src/main/java/com/andrerinas/openheadunit/contract/HeadUnitIntent.kt
 index 3c96c3b..d88e627 100644
 --- a/contract/src/main/java/com/andrerinas/openheadunit/contract/HeadUnitIntent.kt

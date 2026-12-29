@@ -17,7 +17,7 @@ The app sets the dongle's Wi-Fi to channel 36 (5 GHz). On 2.4 GHz the phone pair
 
 If the phone does not connect, the waiting screen lists each step the dongle reports. The last line shows where it stopped.
 
-On the home screen, one quick swipe down opens the notifications.
+On the home screen, one quick swipe down opens the notifications. As the home app, its side bar holds up to three of your own apps: tap **Add app**, and press and hold one to change or remove it.
 
 If the phone is quieter than the radio, raise **Media** in Settings > Sound > **Loudness of phone sound**.
 
