@@ -42,7 +42,7 @@ find "$PWD/app/build/outputs/apk/github/release" -name '*.apk'
 exit 0
 __PATCH__
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 68a31d6..588d509 100644
+index 68a31d6..65eba35 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -93,11 +93,11 @@ android {
@@ -55,8 +55,8 @@ index 68a31d6..588d509 100644
          targetSdk = 36
 -        versionCode = 134
 -        versionName = "4.2.3"
-+        versionCode = 147
-+        versionName = "4.2.3-ccpa14"
++        versionCode = 148
++        versionName = "4.2.3-ccpa15"
          setProperty("archivesBaseName", "${applicationId}_${versionName}")
          testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
          multiDexEnabled = true
@@ -130,7 +130,7 @@ index 86e3635..8e4ea1d 100644
          startedActivityCount++
          if (startedActivityCount == 1) {
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
-index 1fd5a00..7ecb221 100644
+index 1fd5a00..75232a7 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
 @@ -117,6 +117,7 @@ import com.andrerinas.openheadunit.location.GpsLocationService
@@ -141,12 +141,13 @@ index 1fd5a00..7ecb221 100644
  import kotlinx.coroutines.*
  import kotlinx.coroutines.flow.MutableStateFlow
  import kotlinx.coroutines.flow.combine
-@@ -250,9 +251,12 @@ class AapService : Service() {
+@@ -250,9 +251,13 @@ class AapService : Service() {
                      preset = com.andrerinas.openheadunit.utils.CarPlayScreenSize.preset(this@AapService, app.settings),
                  )
              },
 +            androidAuto = { app.settings.showsAndroidAuto() },
 +            pickedBtName = { app.settings.carPlayBoxBtName },
++            useOwnMic = { app.settings.useHeadUnitMicrophone },
          ).also {
              watchCarModeSource(it.state)
              watchCarPlayBoxRaises(it)
@@ -154,7 +155,7 @@ index 1fd5a00..7ecb221 100644
              commManager.boxKeys = it
          }
      }
-@@ -265,12 +269,26 @@ class AapService : Service() {
+@@ -265,12 +270,26 @@ class AapService : Service() {
              box.screenRaises.collect { raises ->
                  if (raises != raisedAt) {
                      raisedAt = raises
@@ -182,7 +183,7 @@ index 1fd5a00..7ecb221 100644
      /** Brings the box screen up the way the AA raise does: directly, over other apps, or by notification. */
      fun raiseCarPlayBox() = raiseCarPlayScreen(CarPlayBoxActivity.intent(this), "CarPlay box")
  
-@@ -454,6 +472,7 @@ class AapService : Service() {
+@@ -454,6 +473,7 @@ class AapService : Service() {
              if (key == Settings.KEY_MEDIA_VOLUME_OFFSET || key == Settings.KEY_ASSISTANT_VOLUME_OFFSET || key == Settings.KEY_NAVIGATION_VOLUME_OFFSET) {
                  serviceScope.launch(Dispatchers.Main) {
                      commManager.updateAudioGains()
@@ -190,7 +191,7 @@ index 1fd5a00..7ecb221 100644
                  }
              }
  
-@@ -3962,6 +3981,8 @@ class AapService : Service() {
+@@ -3962,6 +3982,8 @@ class AapService : Service() {
          if (carPlayBoxLazy.isInitialized()) {
              carPlayBoxLazy.value.stop("service ending")
              if (commManager.boxKeys === carPlayBoxLazy.value) commManager.boxKeys = null
@@ -199,7 +200,7 @@ index 1fd5a00..7ecb221 100644
          }
          if (carPlayNativeLazy.isInitialized()) carPlayNativeLazy.value?.stop("service ending")
          if (carPlayWirelessLazy.isInitialized()) carPlayWirelessLazy.value?.stopAll()
-@@ -5007,6 +5028,7 @@ class AapService : Service() {
+@@ -5007,6 +5029,7 @@ class AapService : Service() {
      // -------------------------------------------------------------------------
  
      companion object {
@@ -207,7 +208,7 @@ index 1fd5a00..7ecb221 100644
          private const val CAR_MODE_OWNER_PREFS = "car_mode_owner"
          private const val CAR_MODE_HELD_KEY = "car-mode-held"
  
-@@ -5054,6 +5076,9 @@ class AapService : Service() {
+@@ -5054,6 +5077,9 @@ class AapService : Service() {
           */
          val scanningState = MutableStateFlow(false)
  
@@ -296,10 +297,10 @@ index 1fc4061..429de3b 100644
          manager?.stop("oem exit")
      }
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSession.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSession.kt
-index e93b834..d72371a 100644
+index e93b834..cf6dade 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSession.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSession.kt
-@@ -10,8 +10,25 @@ object CarPlayBoxLinkSession {
+@@ -10,10 +10,30 @@ object CarPlayBoxLinkSession {
      const val HEARTBEAT_MS = 2000L
      const val OPEN_RETRY_MS = 1000L
      const val KEYFRAME_MIN_MS = 1000L
@@ -324,8 +325,13 @@ index e93b834..d72371a 100644
 +    const val BOX_CMD_SEARCH_FAILED = 1005
      const val BOX_CMD_REQUEST_HOST_UI = 3
      const val BOX_CMD_LINK_UP = 4
++    /** The box's own start and stop of a recording, for the assistant and for calls. */
++    const val BOX_CMD_RECORD_START = 1
++    const val BOX_CMD_RECORD_STOP = 2
      const val BOX_CMD_MIC_ON = 7
-@@ -43,6 +60,14 @@ object CarPlayBoxLinkSession {
+     const val BOX_CMD_MIC_OFF = 8
+ 
+@@ -43,6 +63,14 @@ object CarPlayBoxLinkSession {
          val micHeld: Boolean = false,
          /** When a background session asked for its screen; the no-screen limit counts from here. */
          val raisedAt: Long = NEVER,
@@ -340,7 +346,7 @@ index e93b834..d72371a 100644
      )
  
      sealed class Event {
-@@ -50,6 +75,8 @@ object CarPlayBoxLinkSession {
+@@ -50,6 +78,8 @@ object CarPlayBoxLinkSession {
          object Tick : Event()
          object OpenEchoed : Event()
          data class VersionSeen(val version: String) : Event()
@@ -349,7 +355,7 @@ index e93b834..d72371a 100644
          object PhoneConnected : Event()
          object PhoneGone : Event()
          object FrameSeen : Event()
-@@ -66,6 +93,9 @@ object CarPlayBoxLinkSession {
+@@ -66,6 +96,9 @@ object CarPlayBoxLinkSession {
          object SendInit : Action()
          object SendOpen : Action()
          object SendKeyframeRequest : Action()
@@ -359,7 +365,7 @@ index e93b834..d72371a 100644
          object MicOn : Action()
          object MicOff : Action()
          object RequestHostUi : Action()
-@@ -90,6 +120,10 @@ object CarPlayBoxLinkSession {
+@@ -90,6 +123,10 @@ object CarPlayBoxLinkSession {
          else -> false
      }
  
@@ -370,7 +376,7 @@ index e93b834..d72371a 100644
      enum class WaitPanel { PLUG_PHONE, CONNECTING, NONE }
  
      /** What covers the box screen until the phone's first picture, so the screen is never blank. */
-@@ -112,18 +146,27 @@ object CarPlayBoxLinkSession {
+@@ -112,18 +149,27 @@ object CarPlayBoxLinkSession {
                      phase = Phase.Opening,
                      nextHeartbeatAt = nowMs + HEARTBEAT_MS,
                      nextOpenAt = nowMs + OPEN_RETRY_MS,
@@ -402,7 +408,7 @@ index e93b834..d72371a 100644
              Event.PhoneConnected -> Result(
                  state.copy(
                      phase = Phase.Linked(true),
-@@ -133,6 +176,8 @@ object CarPlayBoxLinkSession {
+@@ -133,6 +179,8 @@ object CarPlayBoxLinkSession {
                      raiseOnPhone = false,
                      micHeld = false,
                      raisedAt = if (state.raiseOnPhone) nowMs else state.raisedAt,
@@ -411,32 +417,40 @@ index e93b834..d72371a 100644
                  ),
                  listOfNotNull(
                      Action.Log("phone connected"),
-@@ -144,7 +189,10 @@ object CarPlayBoxLinkSession {
+@@ -144,8 +192,11 @@ object CarPlayBoxLinkSession {
                  val linked = state.phase as? Phase.Linked
                  if (linked == null || !linked.phoneConnected) Result(state, emptyList())
                  else Result(
 -                    state.copy(phase = Phase.Linked(false), phoneWasGone = true, awaitingLink = false),
+-                    listOf(Action.Log("phone gone"), Action.ClearPicture),
 +                    state.copy(
 +                        phase = Phase.Linked(false), phoneWasGone = true, awaitingLink = false,
 +                        wifiConnectAt = if (state.androidAuto) nowMs + WIFI_RECONNECT_DELAY_MS else NEVER,
 +                    ),
-                     listOf(Action.Log("phone gone"), Action.ClearPicture),
++                    listOf(Action.Log("phone gone"), Action.MicOff, Action.ClearPicture),
                  )
              }
-@@ -157,6 +205,12 @@ object CarPlayBoxLinkSession {
-                 BOX_CMD_MIC_ON ->
+             Event.FrameSeen -> Result(state.copy(awaitingLink = false), emptyList())
+@@ -154,10 +205,16 @@ object CarPlayBoxLinkSession {
+             is Event.BoxCommand -> when (event.n) {
+                 BOX_CMD_LINK_UP -> Result(state.copy(awaitingLink = false), emptyList())
+                 BOX_CMD_REQUEST_HOST_UI -> Result(state, listOf(Action.RequestHostUi))
+-                BOX_CMD_MIC_ON ->
++                BOX_CMD_MIC_ON, BOX_CMD_RECORD_START ->
                      if (state.raiseOnPhone) Result(state.copy(micHeld = true), listOf(Action.Log("microphone held until a phone connects")))
                      else Result(state, listOf(Action.MicOn))
+-                BOX_CMD_MIC_OFF -> Result(state.copy(micHeld = false), listOf(Action.MicOff))
 +                // The box also reports the end of a round whose phone did connect; nothing is due then.
 +                BOX_CMD_SEARCH_FOUND, BOX_CMD_SEARCH_FAILED -> Result(
 +                    if (state.wifiConnectAt == NEVER) state
 +                    else state.copy(wifiConnectAt = minOf(state.wifiConnectAt, nowMs + WIFI_CONNECT_AGAIN_MS)),
 +                    emptyList(),
 +                )
-                 BOX_CMD_MIC_OFF -> Result(state.copy(micHeld = false), listOf(Action.MicOff))
++                BOX_CMD_MIC_OFF, BOX_CMD_RECORD_STOP -> Result(state.copy(micHeld = false), listOf(Action.MicOff))
                  else -> Result(state, emptyList())
              }
-@@ -182,12 +236,24 @@ object CarPlayBoxLinkSession {
+             is Event.StreamEnded -> end(state, event.reason)
+@@ -182,12 +239,24 @@ object CarPlayBoxLinkSession {
              actions.add(Action.SendOpen)
              next = next.copy(nextOpenAt = nowMs + OPEN_RETRY_MS)
          }
@@ -463,10 +477,10 @@ index e93b834..d72371a 100644
      }
  
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt
-index 668c10a..6b516fc 100644
+index 668c10a..7e5d05e 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt
-@@ -33,6 +33,10 @@ class CarPlayBoxManager(
+@@ -33,6 +33,12 @@ class CarPlayBoxManager(
      private val densityDpi: () -> Int,
      private val clock: () -> Long = { SystemClock.elapsedRealtime() },
      private val tickMs: Long = 250L,
@@ -474,18 +488,21 @@ index 668c10a..6b516fc 100644
 +    private val androidAuto: () -> Boolean = { false },
 +    /** The Bluetooth name the user picked for the box; empty keeps its own. */
 +    private val pickedBtName: () -> String = { "" },
++    /** False leaves the recording to the phone. Read at each start. */
++    private val useOwnMic: () -> Boolean = { true },
  ) : CommManager.BoxKeyTarget {
  
      private val lifecycleLock = Any()
-@@ -42,6 +46,7 @@ class CarPlayBoxManager(
+@@ -42,6 +48,8 @@ class CarPlayBoxManager(
      @Volatile private var connection: ProjectionConnection? = null
      @Volatile private var live = false
      private var tickJob: Job? = null
 +    @Volatile private var offersAndroidAuto = false
++    @Volatile private var ownMic = true
      private var linkState = CarPlayBoxLinkSession.State()
      private var decoder = CarPlayBoxFrameCodec.Decoder()
      private val commandCounts = HashMap<Int, Int>()
-@@ -52,6 +57,14 @@ class CarPlayBoxManager(
+@@ -52,6 +60,14 @@ class CarPlayBoxManager(
      @Volatile private var touchFlags = 2
      @Volatile private var keyframeReason = "requested"
      private var readerThread: Thread? = null
@@ -500,7 +517,7 @@ index 668c10a..6b516fc 100644
  
      private val phaseFlow = MutableStateFlow<Phase>(Phase.Idle)
      val state: StateFlow<Phase> get() = phaseFlow
-@@ -60,6 +73,16 @@ class CarPlayBoxManager(
+@@ -60,6 +76,16 @@ class CarPlayBoxManager(
      private val boxBtNameFlow = MutableStateFlow<String?>(null)
      /** The name a wireless box shows to phones over Bluetooth, once the box has sent it. */
      val boxBtName: StateFlow<String?> get() = boxBtNameFlow
@@ -517,19 +534,20 @@ index 668c10a..6b516fc 100644
      private val hostUiRequestsFlow = MutableStateFlow(0)
      /** Incremented when the user taps the OEM "Return to Car" icon inside CarPlay on the dongle. */
      val hostUiRequests: StateFlow<Int> get() = hostUiRequestsFlow
-@@ -88,7 +111,10 @@ class CarPlayBoxManager(
+@@ -88,7 +114,11 @@ class CarPlayBoxManager(
              live = true
              exitedWithNoPhoneAt = null
              this.connection = connection
 -            synchronized(reducerLock) { linkState = CarPlayBoxLinkSession.State(raiseOnPhone = raiseOnPhone) }
 +            offersAndroidAuto = androidAuto()
++            ownMic = useOwnMic()
 +            synchronized(reducerLock) {
 +                linkState = CarPlayBoxLinkSession.State(raiseOnPhone = raiseOnPhone, androidAuto = offersAndroidAuto)
 +            }
              decoder = CarPlayBoxFrameCodec.Decoder()
              commandCounts.clear()
              audioDecodeTypes.clear()
-@@ -97,11 +123,23 @@ class CarPlayBoxManager(
+@@ -97,11 +127,23 @@ class CarPlayBoxManager(
              lastVideoSize = null
              videoSizeFlow.value = null
              boxBtNameFlow.value = null
@@ -553,7 +571,7 @@ index 668c10a..6b516fc 100644
          audioSink.open()
          scope.launch(Dispatchers.IO) {
              val opened = try { connection.connect() } catch (e: Exception) { false }
-@@ -111,7 +149,12 @@ class CarPlayBoxManager(
+@@ -111,7 +153,12 @@ class CarPlayBoxManager(
              }
              if (!live) return@launch
              startReader(connection)
@@ -567,7 +585,7 @@ index 668c10a..6b516fc 100644
              if (!live) tickJob?.cancel()
              feed(Event.Started)
          }
-@@ -161,7 +204,17 @@ class CarPlayBoxManager(
+@@ -161,7 +208,17 @@ class CarPlayBoxManager(
          boxUserExited = false
      }
  
@@ -585,7 +603,7 @@ index 668c10a..6b516fc 100644
          AppLog.i("CarPlayBox: surface ready ${width}x$height")
          keyframeReason = "surface ready"
          feed(Event.SurfaceReady)
-@@ -185,19 +238,55 @@ class CarPlayBoxManager(
+@@ -185,19 +242,55 @@ class CarPlayBoxManager(
          feed(Event.DecoderAskedKeyframe)
      }
  
@@ -644,7 +662,7 @@ index 668c10a..6b516fc 100644
                  if (n < 0) {
                      if (!conn.isConnected) break
                      try { Thread.sleep(20) } catch (_: InterruptedException) { break }
-@@ -224,15 +313,27 @@ class CarPlayBoxManager(
+@@ -224,15 +317,27 @@ class CarPlayBoxManager(
          } catch (e: Exception) {
              if (connection === conn) AppLog.e("CarPlayBox: read failed: ${e.message}")
          }
@@ -674,7 +692,7 @@ index 668c10a..6b516fc 100644
              CarPlayBoxMessages.TYPE_UNPLUGGED -> feed(Event.PhoneGone)
              CarPlayBoxMessages.TYPE_SOFTWARE_VERSION ->
                  feed(Event.VersionSeen(CarPlayBoxMessages.parseSoftwareVersion(frame.payload)))
-@@ -240,6 +341,12 @@ class CarPlayBoxManager(
+@@ -240,6 +345,12 @@ class CarPlayBoxManager(
                  val name = CarPlayBoxMessages.parseBoxName(frame.payload) ?: return
                  AppLog.i("CarPlayBox: box Bluetooth name $name")
                  boxBtNameFlow.value = name
@@ -687,7 +705,7 @@ index 668c10a..6b516fc 100644
              }
              CarPlayBoxMessages.TYPE_COMMAND -> {
                  val n = CarPlayBoxMessages.parseCommand(frame.payload) ?: return
-@@ -269,7 +376,10 @@ class CarPlayBoxManager(
+@@ -269,7 +380,10 @@ class CarPlayBoxManager(
  
      private fun handleAudio(payload: ByteArray) {
          val header = CarPlayBoxMessages.parseAudio(payload) ?: return
@@ -699,11 +717,12 @@ index 668c10a..6b516fc 100644
          val channel = CarPlayBoxAudioRouting.channelFor(header.decodeType, header.audioType) ?: return
          val format = CarPlayBoxAudioFormat.forDecodeType(header.decodeType) ?: return
          if (audioDecodeTypes[channel] != header.decodeType) {
-@@ -304,7 +414,13 @@ class CarPlayBoxManager(
+@@ -304,8 +418,15 @@ class CarPlayBoxManager(
                  val wMm = CarPlayDpiPolicy.physicalMm(w, dpi)
                  val hMm = CarPlayDpiPolicy.physicalMm(h, dpi)
                  AppLog.i("CarPlayBox: screen size ${w}x$h at $dpi dpi, sending ${wMm}x$hMm mm")
 -                send(CarPlayBoxMessages.boxSettingsPhysicalSize(wMm, hMm))
+-                send(CarPlayBoxMessages.command(CarPlayBoxMessages.CMD_MIC_CAR))
 +                if (offersAndroidAuto) {
 +                    val (aaW, aaH) = CarPlayBoxMessages.androidAutoSize(w, h)
 +                    AppLog.i("CarPlayBox: Android Auto picture ${aaW}x$aaH")
@@ -711,13 +730,16 @@ index 668c10a..6b516fc 100644
 +                } else {
 +                    send(CarPlayBoxMessages.boxSettingsPhysicalSize(wMm, hMm))
 +                }
-                 send(CarPlayBoxMessages.command(CarPlayBoxMessages.CMD_MIC_CAR))
++                AppLog.i("CarPlayBox: the ${if (ownMic) "head unit" else "phone"} records")
++                send(CarPlayBoxMessages.command(if (ownMic) CarPlayBoxMessages.CMD_MIC_CAR else CarPlayBoxMessages.CMD_MIC_PHONE))
                  send(CarPlayBoxMessages.command(CarPlayBoxMessages.CMD_AUDIO_OVER_USB))
              }
-@@ -316,6 +432,18 @@ class CarPlayBoxManager(
+             Action.SendOpen -> {
+@@ -316,7 +437,19 @@ class CarPlayBoxManager(
                  AppLog.i("CarPlayBox: keyframe requested ($keyframeReason)")
                  send(CarPlayBoxMessages.command(CarPlayBoxMessages.CMD_KEYFRAME))
              }
+-            Action.MicOn -> if (!micOn) {
 +            Action.SendAndroidAutoSetup -> {
 +                AppLog.i("CarPlayBox: Android Auto mode on")
 +                step("app: Android Auto mode on")
@@ -730,10 +752,11 @@ index 668c10a..6b516fc 100644
 +                askedAt = clock()
 +                send(CarPlayBoxMessages.command(CarPlayBoxMessages.CMD_WIFI_CONNECT))
 +            }
-             Action.MicOn -> if (!micOn) {
++            Action.MicOn -> if (!micOn && ownMic) {
                  micOn = true
                  AppLog.i("CarPlayBox: microphone on")
-@@ -328,6 +456,7 @@ class CarPlayBoxManager(
+                 mic.start { buf, len -> send(CarPlayBoxMessages.micAudio(buf, len)) }
+@@ -328,6 +461,7 @@ class CarPlayBoxManager(
              }
              Action.RequestHostUi -> {
                  AppLog.i("CarPlayBox: box requested host UI (OEM icon tapped)")
@@ -741,7 +764,7 @@ index 668c10a..6b516fc 100644
                  hostUiRequestsFlow.value = hostUiRequestsFlow.value + 1
              }
              Action.RaiseScreen -> screenRaisesFlow.value = screenRaisesFlow.value + 1
-@@ -346,6 +475,7 @@ class CarPlayBoxManager(
+@@ -346,6 +480,7 @@ class CarPlayBoxManager(
              for (chunk in CarPlayBoxFrameCodec.chunks(frame)) {
                  if (conn.sendBlocking(chunk, chunk.size, WRITE_TIMEOUT_MS) < 0) {
                      AppLog.w("CarPlayBox: write failed")
@@ -749,7 +772,7 @@ index 668c10a..6b516fc 100644
                      return
                  }
              }
-@@ -354,5 +484,6 @@ class CarPlayBoxManager(
+@@ -354,5 +489,6 @@ class CarPlayBoxManager(
  
      private companion object {
          const val WRITE_TIMEOUT_MS = 2000
@@ -757,10 +780,16 @@ index 668c10a..6b516fc 100644
      }
  }
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt
-index ba96b04..1a16bfa 100644
+index ba96b04..2a06355 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt
-@@ -27,6 +27,19 @@ object CarPlayBoxMessages {
+@@ -23,10 +23,25 @@ object CarPlayBoxMessages {
+     const val TYPE_SOFTWARE_VERSION = 0xCC
+ 
+     const val CMD_MIC_CAR = 7
++    /** The phone records for itself; the box then takes no microphone from this unit. */
++    const val CMD_MIC_PHONE = 21
+     const val CMD_KEYFRAME = 12
      /** Audio over USB. Command 22 stays unsent: with it AutoKit's reader drops every audio frame. */
      const val CMD_AUDIO_OVER_USB = 23
  
@@ -780,7 +809,7 @@ index ba96b04..1a16bfa 100644
      const val AUDIO_TYPE_MIC = 3
      const val DECODE_TYPE_MIC = 5
      const val PHONE_WORK_MODE_CARPLAY = 2
-@@ -49,6 +62,37 @@ object CarPlayBoxMessages {
+@@ -49,6 +64,37 @@ object CarPlayBoxMessages {
              """{"screenPhysicalW":$widthMm,"screenPhysicalH":$heightMm}""".toByteArray(Charsets.UTF_8),
          )
  
@@ -3227,7 +3256,7 @@ index 94b3765..567c84b 100644
 +    <bool name="settings_rail_always_open">false</bool>
  </resources>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index 6b2af96..9008f6a 100644
+index 6b2af96..681c7f5 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
 @@ -9,7 +9,7 @@
@@ -3310,7 +3339,7 @@ index 6b2af96..9008f6a 100644
      <string name="pref_enable_car_launcher_summary">Open the app from the Home button.</string>
      <string name="pref_enable_car_launcher_help">Registers Open Headunit as a Home screen app, so it opens when the car or headunit Home button is pressed.</string>
      <string name="pref_set_default_launcher_title">Default Home App</string>
-@@ -1067,8 +1075,8 @@
+@@ -1067,13 +1075,13 @@
      <string name="attach_hw_dsp_equalizer">Hardware DSP Equalizer Trigger</string>
      <string name="attach_hw_dsp_equalizer_description">Attaches a dummy Equalizer effect to the audio session to force hardware DSP routing on specific headunits. Keep disabled if using ViPER4Android / ViperFX or if sound is muffled on older Android versions.</string>
      <string name="attach_hw_dsp_equalizer_summary">Attach a dummy Equalizer to force hardware DSP routing on some units.</string>
@@ -3321,6 +3350,12 @@ index 6b2af96..9008f6a 100644
      <string name="microphone_settings">Microphone Settings</string>
      <string name="use_head_unit_microphone">Head unit microphone</string>
      <string name="use_head_unit_microphone_description">On: Android Auto hears this device\'s microphone. Off: this device never records and the phone uses its own microphone, or a headset or intercom paired to the phone, so the voice assistant still works. Needs Android 11 or newer on the phone.</string>
+     <string name="use_head_unit_microphone_summary">Android Auto uses this device\'s microphone. Off: the phone\'s own.</string>
+-    <string name="head_unit_microphone_off_info">The head unit microphone is off, so nothing below applies. Android Auto is told this device cannot record and is a motorcycle, which is what makes the phone record for itself. On Android 10 and older the phone forgets that between sessions and may stop connecting.</string>
++    <string name="head_unit_microphone_off_info">The head unit microphone is off, so nothing below applies. Android Auto is told this device cannot record and is a motorcycle, which is what makes the phone record for itself. On Android 10 and older the phone forgets that between sessions and may stop connecting. With the wireless dongle, unplug it and plug it in again to use the phone\'s microphone.</string>
+     <string name="microphone_settings_description">Configure microphone input and audio processing.</string>
+     <string name="mic_wire_format_info">Android Auto always receives the microphone at 16000 Hz, 16-bit, mono. It rejects anything else, so these settings change what the hardware does, not what the phone is sent.</string>
+     <string name="mic_input_source">Microphone Input Source</string>
 @@ -1774,10 +1782,13 @@
      <string name="hotspot_qr_description">Wireless Helper Configuration QR Code</string>
      <string name="scan_with_wireless_helper">Scan this QR Code using the QR Scanner in Wireless Helper on your phone.</string>
@@ -3723,8 +3758,34 @@ index 0000000..d74fe21
 +        assertEquals(10, asks(false))
 +    }
 +}
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSessionTest.kt b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSessionTest.kt
+index d92f773..f1c0508 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSessionTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSessionTest.kt
+@@ -89,6 +89,21 @@ class CarPlayBoxLinkSessionTest {
+         assertTrue(run.step(Event.BoxCommand(99), 30).isEmpty())
+     }
+ 
++    @Test
++    fun `box commands 1 and 2 start and stop recording`() {
++        val run = started()
++        assertEquals(listOf(Action.MicOn), run.step(Event.BoxCommand(1), 10))
++        assertEquals(listOf(Action.MicOff), run.step(Event.BoxCommand(2), 20))
++    }
++
++    @Test
++    fun `a phone that leaves while it listens stops the recording`() {
++        val run = started()
++        run.step(Event.PhoneConnected, 10)
++        run.step(Event.BoxCommand(1), 20)
++        assertTrue(run.step(Event.PhoneGone, 30).contains(Action.MicOff))
++    }
++
+     @Test
+     fun `two keyframe asks 400 ms apart give one request`() {
+         val run = started()
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManagerTest.kt b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManagerTest.kt
-index cf9fce5..b46c963 100644
+index cf9fce5..94273bb 100644
 --- a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManagerTest.kt
 +++ b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManagerTest.kt
 @@ -4,6 +4,7 @@ import com.andrerinas.openheadunit.aap.protocol.Channel
@@ -3749,17 +3810,18 @@ index cf9fce5..b46c963 100644
          override fun disconnect() { disconnects++; connected = false; incoming.offer(closeMarker) }
          override fun sendBlocking(buf: ByteArray, length: Int, timeout: Int): Int {
              written.add(buf.copyOf(length))
-@@ -92,6 +94,9 @@ class CarPlayBoxManagerTest {
+@@ -92,6 +94,10 @@ class CarPlayBoxManagerTest {
      private var savedLogger: AppLog.Logger? = null
      @Volatile private var now = 1_000L
      private var aaLive = false
 +    private var offersAndroidAuto = false
 +    private var pickedName = ""
++    private var ownMic = true
 +    private var tick = 3_600_000L
      private lateinit var video: FakeVideo
      private lateinit var audio: FakeAudio
      private lateinit var mic: FakeMic
-@@ -114,13 +119,15 @@ class CarPlayBoxManagerTest {
+@@ -114,13 +120,16 @@ class CarPlayBoxManagerTest {
          video = FakeVideo()
          audio = FakeAudio()
          mic = FakeMic()
@@ -3775,12 +3837,42 @@ index cf9fce5..b46c963 100644
 +        scope, video, audio, mic,
 +        aaSessionLive = { aaLive }, displaySize = { 1025 to 601 }, densityDpi = { 240 },
 +        clock = { now }, tickMs = tick, androidAuto = { offersAndroidAuto }, pickedBtName = { pickedName },
++        useOwnMic = { ownMic },
 +    )
 +
      @After
      fun tearDown() {
          manager.stop("test over")
-@@ -457,4 +464,127 @@ class CarPlayBoxManagerTest {
+@@ -210,6 +219,28 @@ class CarPlayBoxManagerTest {
+         waitFor("mic off") { !mic.running }
+     }
+ 
++    @Test
++    fun `with the phone's microphone the box is told so and this unit never records`() {
++        ownMic = false
++        val box = begin()
++        waitFor("phone mic") { 21 in box.commands() }
++        assertFalse(7 in box.commands())
++        box.push(boxCommand(1))
++        box.push(boxCommand(9999))
++        waitFor("both read") { logs.any { it.contains("box command 9999") } }
++        assertFalse(mic.running)
++    }
++
++    @Test
++    fun `the box's own record commands run this unit's microphone`() {
++        val box = begin()
++        assertTrue(7 in box.commands())
++        box.push(boxCommand(1))
++        waitFor("mic on") { mic.running }
++        box.push(boxCommand(2))
++        waitFor("mic off") { !mic.running }
++    }
++
+     @Test
+     fun `a decoder keyframe callback writes one command 12 and two within a second write one`() {
+         val box = begin()
+@@ -457,4 +488,127 @@ class CarPlayBoxManagerTest {
          manager.stop("service ending")
          assertFalse(CarPlayBoxPolicy.phoneLeftPlugged(true, manager.state.value))
      }
