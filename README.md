@@ -19,7 +19,7 @@ If the phone does not connect, the waiting screen lists each step the dongle rep
 
 On the home screen, one quick swipe down opens the notifications. As the home app, its side bar holds up to three of your own apps: tap **Add app**, and press and hold one to change or remove it.
 
-To use the phone's microphone instead of the head unit's, turn off **Head unit microphone** in Settings > Sound > Microphone Settings, save, then unplug the dongle and plug it in again.
+Keep **Head unit microphone** on in Settings > Sound > Microphone Settings: with the dongle, Android Auto does not appear to use the phone's own microphone. If the assistant does not hear you, **Last recording** on that page shows whether the unit's microphone picked up any sound.
 
 If the phone is quieter than the radio, raise **Media** in Settings > Sound > **Loudness of phone sound**.
 
