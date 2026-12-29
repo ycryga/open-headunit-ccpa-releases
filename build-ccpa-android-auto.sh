@@ -42,7 +42,7 @@ find "$PWD/app/build/outputs/apk/github/release" -name '*.apk'
 exit 0
 __PATCH__
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 68a31d6..3cced61 100644
+index 68a31d6..7036b49 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -93,11 +93,11 @@ android {
@@ -55,8 +55,8 @@ index 68a31d6..3cced61 100644
          targetSdk = 36
 -        versionCode = 134
 -        versionName = "4.2.3"
-+        versionCode = 136
-+        versionName = "4.2.3-ccpa3"
++        versionCode = 137
++        versionName = "4.2.3-ccpa4"
          setProperty("archivesBaseName", "${applicationId}_${versionName}")
          testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
          multiDexEnabled = true
@@ -137,26 +137,30 @@ index 1fd5a00..4f25cf9 100644
              watchCarModeSource(it.state)
              watchCarPlayBoxRaises(it)
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSession.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSession.kt
-index e93b834..7030955 100644
+index e93b834..d67b9f0 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSession.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSession.kt
-@@ -10,7 +10,15 @@ object CarPlayBoxLinkSession {
+@@ -10,8 +10,18 @@ object CarPlayBoxLinkSession {
      const val HEARTBEAT_MS = 2000L
      const val OPEN_RETRY_MS = 1000L
      const val KEYFRAME_MIN_MS = 1000L
 +    /** Each ask can redraw the whole Android Auto screen on the phone, so a slow unit must not repeat it. */
 +    const val KEYFRAME_MIN_ANDROID_AUTO_MS = 5000L
      const val NO_SCREEN_MS = 16000L
+-
 +    /** A box that never echoes Open still gets the Android Auto setup after this long. */
 +    const val ANDROID_AUTO_FALLBACK_MS = 3000L
 +    /** The box needs a moment after its setup before it can look for a phone. */
 +    const val WIFI_CONNECT_DELAY_MS = 1000L
 +    /** After a phone drops, one more look for it, once its own Wi-Fi has let go. */
 +    const val WIFI_RECONNECT_DELAY_MS = 3000L
- 
++
++    /** The box gives up after one round of its known phones, so it is asked again until one connects. */
++    const val WIFI_CONNECT_REPEAT_MS = 45000L
      const val BOX_CMD_REQUEST_HOST_UI = 3
      const val BOX_CMD_LINK_UP = 4
-@@ -43,6 +51,14 @@ object CarPlayBoxLinkSession {
+     const val BOX_CMD_MIC_ON = 7
+@@ -43,6 +53,14 @@ object CarPlayBoxLinkSession {
          val micHeld: Boolean = false,
          /** When a background session asked for its screen; the no-screen limit counts from here. */
          val raisedAt: Long = NEVER,
@@ -171,7 +175,7 @@ index e93b834..7030955 100644
      )
  
      sealed class Event {
-@@ -50,6 +66,8 @@ object CarPlayBoxLinkSession {
+@@ -50,6 +68,8 @@ object CarPlayBoxLinkSession {
          object Tick : Event()
          object OpenEchoed : Event()
          data class VersionSeen(val version: String) : Event()
@@ -180,7 +184,7 @@ index e93b834..7030955 100644
          object PhoneConnected : Event()
          object PhoneGone : Event()
          object FrameSeen : Event()
-@@ -66,6 +84,9 @@ object CarPlayBoxLinkSession {
+@@ -66,6 +86,9 @@ object CarPlayBoxLinkSession {
          object SendInit : Action()
          object SendOpen : Action()
          object SendKeyframeRequest : Action()
@@ -190,7 +194,7 @@ index e93b834..7030955 100644
          object MicOn : Action()
          object MicOff : Action()
          object RequestHostUi : Action()
-@@ -112,18 +133,27 @@ object CarPlayBoxLinkSession {
+@@ -112,18 +135,27 @@ object CarPlayBoxLinkSession {
                      phase = Phase.Opening,
                      nextHeartbeatAt = nowMs + HEARTBEAT_MS,
                      nextOpenAt = nowMs + OPEN_RETRY_MS,
@@ -222,7 +226,7 @@ index e93b834..7030955 100644
              Event.PhoneConnected -> Result(
                  state.copy(
                      phase = Phase.Linked(true),
-@@ -133,6 +163,8 @@ object CarPlayBoxLinkSession {
+@@ -133,6 +165,8 @@ object CarPlayBoxLinkSession {
                      raiseOnPhone = false,
                      micHeld = false,
                      raisedAt = if (state.raiseOnPhone) nowMs else state.raisedAt,
@@ -231,7 +235,7 @@ index e93b834..7030955 100644
                  ),
                  listOfNotNull(
                      Action.Log("phone connected"),
-@@ -144,7 +176,10 @@ object CarPlayBoxLinkSession {
+@@ -144,7 +178,10 @@ object CarPlayBoxLinkSession {
                  val linked = state.phase as? Phase.Linked
                  if (linked == null || !linked.phoneConnected) Result(state, emptyList())
                  else Result(
@@ -243,7 +247,7 @@ index e93b834..7030955 100644
                      listOf(Action.Log("phone gone"), Action.ClearPicture),
                  )
              }
-@@ -182,12 +217,24 @@ object CarPlayBoxLinkSession {
+@@ -182,12 +219,24 @@ object CarPlayBoxLinkSession {
              actions.add(Action.SendOpen)
              next = next.copy(nextOpenAt = nowMs + OPEN_RETRY_MS)
          }
@@ -253,7 +257,7 @@ index e93b834..7030955 100644
 +        }
 +        if (next.wifiConnectAt != NEVER && nowMs >= next.wifiConnectAt) {
 +            actions.add(Action.SendWifiConnect)
-+            next = next.copy(wifiConnectAt = NEVER)
++            next = next.copy(wifiConnectAt = nowMs + WIFI_CONNECT_REPEAT_MS)
 +        }
          return Result(next, actions)
      }
@@ -353,10 +357,10 @@ index 668c10a..55e565e 100644
                  micOn = true
                  AppLog.i("CarPlayBox: microphone on")
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt
-index ba96b04..6adaa33 100644
+index ba96b04..e3101fa 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt
-@@ -27,6 +27,16 @@ object CarPlayBoxMessages {
+@@ -27,6 +27,18 @@ object CarPlayBoxMessages {
      /** Audio over USB. Command 22 stays unsent: with it AutoKit's reader drops every audio frame. */
      const val CMD_AUDIO_OVER_USB = 23
  
@@ -367,21 +371,24 @@ index ba96b04..6adaa33 100644
 +    /** Written as 1, the box offers Android Auto. It falls back to 0 when the box leaves the bus. */
 +    const val FILE_ANDROID_WORK_MODE = "/etc/android_work_mode"
 +
++    /** 5 GHz. On the box's own default, 6 (2.4 GHz), a Galaxy phone linked over Bluetooth but never joined the Wi-Fi. */
++    const val ANDROID_AUTO_WIFI_CHANNEL = 36
 +    const val PHONE_TYPE_CARPLAY = 3
 +    const val PHONE_TYPE_ANDROID_AUTO = 5
 +
      const val AUDIO_TYPE_MIC = 3
      const val DECODE_TYPE_MIC = 5
      const val PHONE_WORK_MODE_CARPLAY = 2
-@@ -49,6 +59,30 @@ object CarPlayBoxMessages {
+@@ -49,6 +61,31 @@ object CarPlayBoxMessages {
              """{"screenPhysicalW":$widthMm,"screenPhysicalH":$heightMm}""".toByteArray(Charsets.UTF_8),
          )
  
-+    /** [boxSettingsPhysicalSize] plus the picture size the box asks an Android Auto phone for. */
++    /** [boxSettingsPhysicalSize] plus the box's Wi-Fi channel and the picture size it asks an Android Auto phone for. */
 +    fun boxSettingsWithAndroidAuto(widthMm: Int, heightMm: Int, aaWidth: Int, aaHeight: Int): ByteArray =
 +        CarPlayBoxFrameCodec.encode(
 +            TYPE_BOX_SETTINGS,
 +            ("""{"screenPhysicalW":$widthMm,"screenPhysicalH":$heightMm,""" +
++                """"WiFiChannel":$ANDROID_AUTO_WIFI_CHANNEL,""" +
 +                """"androidAutoSizeW":$aaWidth,"androidAutoSizeH":$aaHeight}""").toByteArray(Charsets.UTF_8),
 +        )
 +
@@ -1216,7 +1223,7 @@ index 0000000..80ac1eb
 +    }
 +}
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManagerTest.kt b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManagerTest.kt
-index cf9fce5..da15e69 100644
+index cf9fce5..deec498 100644
 --- a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManagerTest.kt
 +++ b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManagerTest.kt
 @@ -92,6 +92,8 @@ class CarPlayBoxManagerTest {
@@ -1249,7 +1256,7 @@ index cf9fce5..da15e69 100644
      @After
      fun tearDown() {
          manager.stop("test over")
-@@ -457,4 +461,37 @@ class CarPlayBoxManagerTest {
+@@ -457,4 +461,42 @@ class CarPlayBoxManagerTest {
          manager.stop("service ending")
          assertFalse(CarPlayBoxPolicy.phoneLeftPlugged(true, manager.state.value))
      }
@@ -1274,6 +1281,7 @@ index cf9fce5..da15e69 100644
 +        manager = newManager()
 +        val box = begin()
 +        val json = String(box.written[2], 16, box.written[2].size - 16, Charsets.UTF_8)
++        assertTrue(json.contains("\"WiFiChannel\":36,"))
 +        assertTrue(json.endsWith("\"androidAutoSizeW\":800,\"androidAutoSizeH\":480}"))
 +        assertTrue(fileWrites(box).none { it.contains("android_work_mode") })
 +        box.push(CarPlayBoxFrameCodec.encode(0x01))
@@ -1283,6 +1291,10 @@ index cf9fce5..da15e69 100644
 +        assertFalse(1002 in box.commands())
 +        now += 1000
 +        waitFor("wifi connect") { 1002 in box.commands() }
++        // With no screen the session ends after NO_SCREEN_MS.
++        manager.onSurfaceReady(1024, 600)
++        now += CarPlayBoxLinkSession.WIFI_CONNECT_REPEAT_MS
++        waitFor("a second look") { box.commands().count { it == 1002 } == 2 }
 +        box.push(CarPlayBoxFrameCodec.encode(0x02, le(8).putInt(5).putInt(1).array()))
 +        waitFor("phone") { logs.any { it.contains("phone is Android Auto") } }
 +    }

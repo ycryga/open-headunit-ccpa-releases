@@ -4,14 +4,16 @@ Unofficial test build of [Open Headunit](https://github.com/andreknieriem/open-h
 
 **[Download the APK](../../releases/latest/download/open-headunit-ccpa.apk)**
 
-Not yet tried on a real dongle or head unit.
+The dongle messages were checked against a real CPC200-CCPA (firmware 2025.02.25.1521CAY) from a PC: Android Auto video and audio arrived from a Samsung phone. Not yet confirmed on a head unit.
 
 ## Install
 1. Install the APK, for example from a USB drive. It shows up as **OHU CCPA** and installs next to the official Open Headunit.
 2. Force stop AutoKit and any other Open Headunit: only one app can use the dongle.
 3. Open OHU CCPA once with the dongle unplugged.
-4. Set Platform to **Both** and turn on **CarPlay > USB CarPlay Box**.
-5. Pair the phone again.
+4. Set Platform to **Both** and Connection mode to **USB**, and turn on **CarPlay box (experimental)**.
+5. Plug in the dongle, then pair the phone with its **AutoKit** Bluetooth name. The phone needs Wireless Android Auto on.
+
+The app sets the dongle's Wi-Fi to channel 36 (5 GHz). On 2.4 GHz the phone paired but Android Auto never started.
 
 ## If it closes by itself
 Copy `Android/data/com.andrerinas.headunitrevived.ccpa/files/crash-log.txt` off the unit with a file manager. It records starts, screens, free memory and crashes, plus the app's own recent log lines, so read it before sharing.
