@@ -19,6 +19,8 @@ If the phone does not connect, the waiting screen lists each step the dongle rep
 
 On the home screen, one quick swipe down opens the notifications. As the home app, its side bar holds up to three of your own apps: tap **Add app**, and press and hold one to change or remove it.
 
+In Settings > Appearance, **"Add app" buttons on the home screen** hides the empty buttons and keeps your apps, and **Boxes behind the home screen apps** makes the boxes around your apps see-through or removes them. **Panel opacity**, under Customization, does the same for the whole home screen.
+
 Keep **Head unit microphone** on in Settings > Sound > Microphone Settings: with the dongle, Android Auto does not appear to use the phone's own microphone. If the assistant does not hear you, **Last recording** on that page shows how loud the unit's microphone heard you and for how long. A few percent means it barely hears you; set **Microphone boost** to 4 times and **Microphone Input Source** to Default.
 
 In calls, the microphone is sent at the rate the dongle asks for (8 kHz with Android Auto). If callers do not hear you, check that the phone does not route calls to the unit's own Bluetooth.

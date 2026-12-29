@@ -42,7 +42,7 @@ find "$PWD/app/build/outputs/apk/github/release" -name '*.apk'
 exit 0
 __PATCH__
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 68a31d6..779919a 100644
+index 68a31d6..e0ee0ba 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -93,11 +93,11 @@ android {
@@ -55,8 +55,8 @@ index 68a31d6..779919a 100644
          targetSdk = 36
 -        versionCode = 134
 -        versionName = "4.2.3"
-+        versionCode = 152
-+        versionName = "4.2.3-ccpa19"
++        versionCode = 153
++        versionName = "4.2.3-ccpa20"
          setProperty("archivesBaseName", "${applicationId}_${versionName}")
          testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
          multiDexEnabled = true
@@ -1500,7 +1500,7 @@ index 8e97638..4a8a42e 100644
                      ToastUtils.showToast(requireContext(), R.string.home_favorites_full, Toast.LENGTH_LONG)
                  } else {
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/FavoriteAppsPolicy.kt b/app/src/main/java/com/andrerinas/openheadunit/main/FavoriteAppsPolicy.kt
-index 043c3c0..1a3043f 100644
+index 043c3c0..503ce65 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/main/FavoriteAppsPolicy.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/main/FavoriteAppsPolicy.kt
 @@ -25,6 +25,9 @@ object FavoriteAppsPolicy {
@@ -1513,7 +1513,7 @@ index 043c3c0..1a3043f 100644
      private const val SEPARATOR = ","
      private const val SHORTCUT_SEPARATOR = "|"
      private const val ESCAPED_SEPARATOR = "%2C"
-@@ -51,10 +54,20 @@ object FavoriteAppsPolicy {
+@@ -51,10 +54,25 @@ object FavoriteAppsPolicy {
          else -> SlotState.GONE
      }
  
@@ -1523,13 +1523,18 @@ index 043c3c0..1a3043f 100644
 -            .let { it + List(SLOT_COUNT - it.size) { FavoriteTarget.Empty } }
 +    /**
 +     * Which bar slots show: the ones that hold an app and a single "+". Each connection tile in the
-+     * bar takes the place of one, so the bar's tiles stay large enough to hit.
++     * bar takes the place of one, so the bar's tiles stay large enough to hit. Without [showAdd]
++     * there is no "+".
 +     */
-+    fun shownBarSlots(bar: List<FavoriteTarget>, connectionTiles: Int): Set<Int> {
++    fun shownBarSlots(bar: List<FavoriteTarget>, connectionTiles: Int, showAdd: Boolean = true): Set<Int> {
 +        val filled = bar.indices.filter { bar[it] != FavoriteTarget.Empty }
-+        val free = bar.indexOf(FavoriteTarget.Empty)
++        val free = if (showAdd) bar.indexOf(FavoriteTarget.Empty) else -1
 +        return (filled + listOfNotNull(free.takeIf { it >= 0 })).take(maxOf(0, BAR_SLOT_COUNT - connectionTiles)).toSet()
 +    }
++
++    /** Whether the row under the main button has anything to show. */
++    fun rowHasTiles(slots: List<FavoriteTarget>, showAdd: Boolean): Boolean =
++        showAdd || slots.take(SLOT_COUNT).any { it != FavoriteTarget.Empty }
 +
 +    /** Always [count] slots, whatever was stored, so a corrupt value never breaks the row. */
 +    fun decode(stored: String, count: Int = SLOT_COUNT): List<FavoriteTarget> =
@@ -1539,7 +1544,7 @@ index 043c3c0..1a3043f 100644
      private fun decodeEntry(entry: String): FavoriteTarget {
          if (entry.isEmpty()) return FavoriteTarget.Empty
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/HomeFragment.kt b/app/src/main/java/com/andrerinas/openheadunit/main/HomeFragment.kt
-index adf35f3..19d2221 100644
+index adf35f3..ce86a92 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/main/HomeFragment.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/main/HomeFragment.kt
 @@ -236,7 +236,7 @@ class HomeFragment : Fragment() {
@@ -1563,13 +1568,14 @@ index adf35f3..19d2221 100644
  
          // The card and the tiles tell the bring-up now, so they follow the tracker the pill reads.
          viewLifecycleOwner.lifecycleScope.launch {
-@@ -560,9 +565,15 @@ class HomeFragment : Fragment() {
+@@ -560,9 +565,16 @@ class HomeFragment : Fragment() {
              decision, chosen, HomePagesPolicy.barCarriesEveryConnection(pageCount)
          )
          HomeUiHelper.applyBar(ctx, root, appSettings, barConnections, palette, decision.tiles)
 +        HomeUiHelper.applyBarApps(root, if (appSettings.isCarLauncherActive && appSettings.showHomeFavoriteApps) {
 +            FavoriteAppsPolicy.shownBarSlots(
-+                appSettings.homeFavoriteApps.drop(FavoriteAppsPolicy.SLOT_COUNT), barConnections.size
++                appSettings.homeFavoriteApps.drop(FavoriteAppsPolicy.SLOT_COUNT), barConnections.size,
++                appSettings.showAddAppButtons
 +            )
 +        } else emptySet())
          HomeUiHelper.applyPrimaryCard(
@@ -1580,7 +1586,17 @@ index adf35f3..19d2221 100644
          )
          HomeUiHelper.fitDriverBar(root, appSettings.homeButtonScalePercent)
          val waiting = homeWifiStatus?.isWaitingForHotspot == true
-@@ -1251,7 +1262,7 @@ class HomeFragment : Fragment() {
+@@ -799,7 +811,8 @@ class HomeFragment : Fragment() {
+         )
+         exitButton.visibility = if (shouldShowExit) View.VISIBLE else View.GONE
+         sidebarAppsButton?.visibility = if (!shouldShowExit && isLauncherActive) View.VISIBLE else View.GONE
+-        HomeUiHelper.applyFavoritesVisibility(root, isLauncherActive, appSettings.showHomeFavoriteApps)
++        HomeUiHelper.applyFavoritesVisibility(root, isLauncherActive, appSettings.showHomeFavoriteApps &&
++            FavoriteAppsPolicy.rowHasTiles(appSettings.homeFavoriteApps, appSettings.showAddAppButtons))
+         if (isLauncherActive) {
+             AppDrawerFragment.preload(ctx)
+             if (appSettings.showHomeFavoriteApps) loadFavorites()
+@@ -1251,7 +1264,7 @@ class HomeFragment : Fragment() {
      /** [available] is false for a shortcut that is kept but cannot be read outside the home role. */
      private data class FavoriteApp(val label: CharSequence, val icon: Drawable, val available: Boolean = true)
  
@@ -1589,13 +1605,17 @@ index adf35f3..19d2221 100644
      private fun loadFavorites() {
          val ctx = requireContext().applicationContext
          val pm = ctx.packageManager
-@@ -1259,13 +1270,16 @@ class HomeFragment : Fragment() {
+@@ -1259,13 +1272,20 @@ class HomeFragment : Fragment() {
          val targets = appSettings.homeFavoriteApps
          viewLifecycleOwner.lifecycleScope.launch {
              val apps = withContext(Dispatchers.IO) { targets.map { loadFavorite(ctx, pm, it) } }
 -            apps.forEachIndexed { slot, app -> bindFavorite(favoriteSlots[slot], app) }
 +            // The portrait bar has no slots of its own.
 +            apps.forEachIndexed { slot, app -> favoriteSlots.getOrNull(slot)?.let { bindFavorite(it, app) } }
++            // The bar hides its own slots; an empty one in the row keeps its place, so the apps beside it keep their size.
++            favoriteSlots.take(FavoriteAppsPolicy.SLOT_COUNT).forEachIndexed { slot, view ->
++                view.visibility = if (apps[slot] == null && !appSettings.showAddAppButtons) View.INVISIBLE else View.VISIBLE
++            }
              // An uninstalled app, or a shortcut the app dropped, frees its slot so "Add to
              // favorites" fills the "+" the user sees.
              val gone = targets.indices.filter { targets[it] != FavoriteTarget.Empty && apps[it] == null }
@@ -1686,6 +1706,24 @@ index 0000000..9c4e603
 +        }
 +    }
 +}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/HomeSurfaceOpacityPolicy.kt b/app/src/main/java/com/andrerinas/openheadunit/main/HomeSurfaceOpacityPolicy.kt
+index 015a324..205d3c9 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/main/HomeSurfaceOpacityPolicy.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/main/HomeSurfaceOpacityPolicy.kt
+@@ -16,6 +16,13 @@ object HomeSurfaceOpacityPolicy {
+     /** Below Android 5 a press or a D-pad focus shows only as the pressed fill, so it never fades past this. */
+     const val PRESSED_MIN = 40
+ 
++    /** What a tap on the app box setting goes through: solid, see-through, no box. */
++    fun nextAppBox(percent: Int): Int = when {
++        percent > 50 -> 50
++        percent > MIN -> MIN
++        else -> MAX
++    }
++
+     fun clamp(percent: Int): Int = percent.coerceIn(MIN, MAX)
+ 
+     /** [color] with its own alpha scaled by [percent]; the RGB is unchanged. */
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/MainActivity.kt b/app/src/main/java/com/andrerinas/openheadunit/main/MainActivity.kt
 index 1c8490f..a902c49 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/main/MainActivity.kt
@@ -1820,7 +1858,7 @@ index 3899b1b..3feae17 100644
          setContentView(R.layout.activity_settings)
  
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt b/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt
-index f95df78..ab421c2 100644
+index f95df78..943ca28 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt
 @@ -78,6 +78,7 @@ import com.andrerinas.openheadunit.main.settings.requestScreenOffGrant
@@ -1848,7 +1886,7 @@ index f95df78..ab421c2 100644
 -        // Apple CarPlay
 -        "carPlayBoxEnabled", "carPlayNativeEnabled", "carPlayNativeStatus", "carPlayIdentityImport", "carPlayBluetoothAddress",
 -        "carPlayWirelessLink", "carPlayNetworkSsid", "carPlayNetworkPassword",
-+        "autoOptimize", "projectionPlatform", "connectionMode", "appLanguage", "driverSide", "check_for_updates", "listenForUsbDevices", "autoRequestUsbPermission", "usbWirelessDongle",
++        "autoOptimize", "projectionPlatform", "connectionMode", "appLanguage", "driverSide", "check_for_updates", "addAppButtons", "appBoxes", "listenForUsbDevices", "autoRequestUsbPermission", "usbWirelessDongle",
 +        // The dongle. Native CarPlay needs a certificate and a key, so it is left to Advanced.
 +        "carPlayBoxEnabled", "carPlayBoxBtName",
          // Wireless (shown in Basic only when WiFi is among the selected connection modes).
@@ -1949,7 +1987,39 @@ index f95df78..ab421c2 100644
          items.add(SettingItem.SubHeader("carPlayNative", R.string.carplay_native_header))
          val nativeUnavailable = carPlayNativeUnavailable()
          items.add(SettingItem.ToggleSettingEntry(
-@@ -3104,22 +3150,7 @@ class SettingsFragment : Fragment() {
+@@ -2838,6 +2884,31 @@ class SettingsFragment : Fragment() {
+             }
+         ))
+ 
++        items.add(SettingItem.SettingEntry(
++            stableId = "appBoxes",
++            nameResId = R.string.home_app_boxes,
++            value = getString(when (settings.homeAppBoxOpacityPercent) {
++                HomeSurfaceOpacityPolicy.MAX -> R.string.home_app_boxes_solid
++                HomeSurfaceOpacityPolicy.MIN -> R.string.home_app_boxes_none
++                else -> R.string.home_app_boxes_half
++            }),
++            onClick = { _ ->
++                settings.homeAppBoxOpacityPercent = HomeSurfaceOpacityPolicy.nextAppBox(settings.homeAppBoxOpacityPercent)
++                updateSettingsList()
++            }
++        ))
++
++        // Saved at once, like the favorite apps switch in Customization.
++        items.add(SettingItem.SettingEntry(
++            stableId = "addAppButtons",
++            nameResId = R.string.home_show_add_app,
++            value = getString(if (settings.showAddAppButtons) R.string.enabled else R.string.disabled),
++            onClick = { _ ->
++                settings.showAddAppButtons = !settings.showAddAppButtons
++                updateSettingsList()
++            }
++        ))
++
+         val appThemeTitles = resources.getStringArray(R.array.app_theme)
+         val nightModeTitles = resources.getStringArray(R.array.night_mode)
+         val darkModeValue = "${getString(R.string.app_theme_short)}: ${appThemeTitles[settings.appTheme.value]} · " +
+@@ -3104,22 +3175,7 @@ class SettingsFragment : Fragment() {
              stableId = "resetSettings",
              nameResId = R.string.reset_settings,
              value = getString(R.string.reset_settings_description),
@@ -1973,7 +2043,7 @@ index f95df78..ab421c2 100644
          ))
  
          // --- Debug Settings ---
-@@ -3510,15 +3541,6 @@ class SettingsFragment : Fragment() {
+@@ -3510,15 +3566,6 @@ class SettingsFragment : Fragment() {
              }
          ))
  
@@ -1989,7 +2059,7 @@ index f95df78..ab421c2 100644
          fullSettingsList = items
          renderSettings(scrollState)
      }
-@@ -3529,7 +3551,17 @@ class SettingsFragment : Fragment() {
+@@ -3529,7 +3576,17 @@ class SettingsFragment : Fragment() {
              advanced = settings.isAdvancedSettingsActive,
              railCollapsed = settings.settingsRailCollapsed,
              onBack = { handleBackPress() },
@@ -2008,7 +2078,7 @@ index f95df78..ab421c2 100644
              onSave = { saveSettings() },
              // The tier is a view choice and saves at once, so it never counts as an unsaved change.
              onTierChanged = { advanced ->
-@@ -3581,12 +3613,18 @@ class SettingsFragment : Fragment() {
+@@ -3581,12 +3638,18 @@ class SettingsFragment : Fragment() {
              textResId = R.string.settings_search_no_results,
              text = getString(R.string.settings_search_no_results, searchQuery.trim())
          )
@@ -2029,7 +2099,7 @@ index f95df78..ab421c2 100644
          }
      }
  
-@@ -5964,6 +6002,10 @@ class SettingsFragment : Fragment() {
+@@ -5964,6 +6027,10 @@ class SettingsFragment : Fragment() {
          @JvmStatic
          var carriedScroll: android.os.Parcelable? = null
  
@@ -2040,7 +2110,7 @@ index f95df78..ab421c2 100644
          /**
           * The external-Bluetooth probe runs here rather than on the fragment's scope, and its
           * verdict lives here rather than on the instance.
-@@ -6126,6 +6168,38 @@ class SettingsFragment : Fragment() {
+@@ -6126,6 +6193,38 @@ class SettingsFragment : Fragment() {
          alertDialog.show()
      }
  
@@ -2079,7 +2149,7 @@ index f95df78..ab421c2 100644
      private fun handleCheckForUpdates() {
          val ctx = context ?: return
          ToastUtils.showToast(ctx, R.string.checking_for_updates, Toast.LENGTH_SHORT, force = true)
-@@ -6155,13 +6229,13 @@ class SettingsFragment : Fragment() {
+@@ -6155,13 +6254,13 @@ class SettingsFragment : Fragment() {
                          } else {
                              val (primary, secondary) = UpdateLinkPolicy.choices(info.apkUrl)
                              val open = { choice: UpdateLinkPolicy.Choice ->
@@ -2495,7 +2565,7 @@ index 0000000..5094053
 +    }
 +}
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/HomeUiHelper.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/HomeUiHelper.kt
-index 09963d1..f724c81 100644
+index 09963d1..105f132 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/utils/HomeUiHelper.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/utils/HomeUiHelper.kt
 @@ -37,6 +37,7 @@ import androidx.annotation.IdRes
@@ -2527,7 +2597,7 @@ index 09963d1..f724c81 100644
          R.id.usb_button, R.id.wifi_button, R.id.self_mode_button, R.id.settings_button, R.id.exit_button,
          R.id.sidebar_apps_button,
          R.id.home_bar_scroll
-@@ -267,7 +271,7 @@ object HomeUiHelper {
+@@ -267,14 +271,15 @@ object HomeUiHelper {
                  setStroke(dp(context, 6), palette.countdownRing)
              }
          }
@@ -2536,7 +2606,62 @@ index 09963d1..f724c81 100644
              paintFavoriteSlot(context, it, it.getTag(R.id.home_favorite_filled) == true, palette)
          }
      }
-@@ -434,6 +438,13 @@ object HomeUiHelper {
+ 
+     /** A filled slot is a tile with the app's own icon; a free one is a dashed outline with a "+". */
+     fun paintFavoriteSlot(context: Context, slot: ViewGroup, filled: Boolean, palette: Palette) {
+-        paintSlot(context, slot, R.id.favorite_icon, R.id.favorite_label, filled, palette)
++        paintSlot(context, slot, R.id.favorite_icon, R.id.favorite_label, filled, palette,
++            Settings(context).homeAppBoxOpacityPercent)
+     }
+ 
+     /** The "+" that adds a widget: the dashes an empty favorite slot already uses. */
+@@ -316,13 +321,15 @@ object HomeUiHelper {
+         @IdRes iconId: Int,
+         @IdRes labelId: Int,
+         filled: Boolean,
+-        palette: Palette
++        palette: Palette,
++        boxPercent: Int = HomeSurfaceOpacityPolicy.DEFAULT
+     ) {
++        fun box(@ColorInt color: Int) = HomeSurfaceOpacityPolicy.apply(color, boxPercent)
+         slot.setTag(R.id.home_favorite_filled, filled)
+         val icon = slot.findViewById<ImageView>(iconId)
+         val label = slot.findViewById<TextView>(labelId)
+         if (filled) {
+-            slot.background = tileBackground(context, palette)
++            slot.background = tileBackground(context, palette, boxPercent)
+             icon?.clearColorFilter()
+             // App icons keep their colors; extreme dark only turns them down.
+             icon?.alpha = if (palette.mode == Mode.EXTREME_DARK) EXTREME_APP_ICON_ALPHA else 1f
+@@ -333,7 +340,7 @@ object HomeUiHelper {
+             val gap = dp(context, 6).toFloat()
+             slot.background = pressable(
+                 palette.ripple,
+-                { shape(palette.panel, radius, palette.slotStroke, dp(context, 2), dash, gap) },
++                { shape(box(palette.panel), radius, box(palette.slotStroke), dp(context, 2), dash, gap) },
+                 { shape(palette.tilePressed, radius, palette.slotStroke, dp(context, 2), dash, gap) }
+             )
+             icon?.setColorFilter(palette.textMuted, PorterDuff.Mode.SRC_IN)
+@@ -398,12 +405,16 @@ object HomeUiHelper {
+         paintTile(settingsTile, tileBackground(context, palette), palette.text, palette.text)
+     }
+ 
+-    private fun tileBackground(context: Context, palette: Palette): Drawable {
++    private fun tileBackground(
++        context: Context, palette: Palette, percent: Int = HomeSurfaceOpacityPolicy.DEFAULT
++    ): Drawable {
++        val fill = HomeSurfaceOpacityPolicy.apply(palette.tile, percent)
++        val stroke = HomeSurfaceOpacityPolicy.apply(palette.tileStroke, percent)
+         val radius = context.resources.getDimension(R.dimen.home_tile_radius)
+         val strokePx = dp(context, 1)
+         return pressable(
+             palette.ripple,
+-            { shape(palette.tile, radius, palette.tileStroke, strokePx) },
++            { shape(fill, radius, stroke, strokePx) },
+             { shape(palette.tilePressed, radius, palette.tileStroke, strokePx) }
+         )
+     }
+@@ -434,6 +445,13 @@ object HomeUiHelper {
          rootView.setTag(R.id.home_bar_fit, null)
      }
  
@@ -2550,7 +2675,7 @@ index 09963d1..f724c81 100644
      /**
       * Shrinks the bar tiles when the screen is too short for them at their current size, which is
       * what keeps the pinned Exit tile on screen: without it Exit was the child that got clipped.
-@@ -466,7 +477,8 @@ object HomeUiHelper {
+@@ -466,7 +484,8 @@ object HomeUiHelper {
              scale(view, tileScale)
              (view as? ViewGroup)?.let { scaleTileContent(it, tileScale) }
          }
@@ -2560,7 +2685,7 @@ index 09963d1..f724c81 100644
      }
  
      /**
-@@ -547,15 +559,18 @@ object HomeUiHelper {
+@@ -547,15 +566,18 @@ object HomeUiHelper {
          secondsLeft: Int,
          palette: Palette,
          /** The WiFi Direct group, shown under the step while a connection comes up. */
@@ -2583,7 +2708,7 @@ index 09963d1..f724c81 100644
  
          val kicker = rootView.findViewById<TextView>(R.id.home_primary_kicker)
          val title = rootView.findViewById<TextView>(R.id.home_primary_title)
-@@ -573,7 +588,20 @@ object HomeUiHelper {
+@@ -573,7 +595,20 @@ object HomeUiHelper {
          val titleText: String
          val subtitleText: String?
          val actionLabel: String
@@ -2619,7 +2744,7 @@ index 0838e0b..b61d712 100644
          } catch (e: Exception) {
              AppLog.w("LogExporter: could not write the session banner into ${file.name}: ${e.message}")
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt
-index efa5cf9..8eb5661 100644
+index efa5cf9..cd9a881 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt
 @@ -253,6 +253,11 @@ class Settings(private val context: Context) {
@@ -2651,7 +2776,7 @@ index efa5cf9..8eb5661 100644
      /** Opens an iPhone itself, with no box. Off until an iPhone round passes. */
      var carPlayNativeEnabled: Boolean
          get() = prefs.getBoolean("carplay-native-enabled", false)
-@@ -2252,10 +2263,16 @@ class Settings(private val context: Context) {
+@@ -2252,16 +2263,32 @@ class Settings(private val context: Context) {
              prefs.edit().putInt("home-button-scale-percent", valid).apply()
          }
  
@@ -2671,7 +2796,23 @@ index efa5cf9..8eb5661 100644
  
      /** The one-time hint on the launcher home that a touch and hold on an empty spot adds pages. */
      var homePagesHintShown: Boolean
-@@ -2957,6 +2974,9 @@ class Settings(private val context: Context) {
+         get() = prefs.getBoolean("home-pages-hint-shown", false)
+         set(value) { prefs.edit().putBoolean("home-pages-hint-shown", value).apply() }
+ 
++    /** How solid the boxes behind the home's apps are, on top of [homeSurfaceOpacityPercent]. */
++    var homeAppBoxOpacityPercent: Int
++        get() = HomeSurfaceOpacityPolicy.clamp(prefs.getInt("home-app-box-opacity-percent", HomeSurfaceOpacityPolicy.DEFAULT))
++        set(value) { prefs.edit().putInt("home-app-box-opacity-percent", HomeSurfaceOpacityPolicy.clamp(value)).apply() }
++
++    /** The "Add app" tiles in the launcher home's empty slots. */
++    var showAddAppButtons: Boolean
++        get() = prefs.getBoolean("show-add-app-buttons", true)
++        set(value) { prefs.edit().putBoolean("show-add-app-buttons", value).apply() }
++
+     /** The favorite apps on the launcher home; off, they are hidden but kept. */
+     var showHomeFavoriteApps: Boolean
+         get() = prefs.getBoolean("show-home-favorite-apps", true)
+@@ -2957,6 +2984,9 @@ class Settings(private val context: Context) {
           */
          val MicSampleRates = listOf(16000, 48000)
  
@@ -2682,18 +2823,23 @@ index efa5cf9..8eb5661 100644
              val currentIndex = MicSampleRates.indexOf(currentRate)
              return if (currentIndex != -1 && currentIndex < MicSampleRates.size - 1) {
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/SettingsBackupManager.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/SettingsBackupManager.kt
-index 056c5e2..7def04c 100644
+index 056c5e2..1a54690 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/utils/SettingsBackupManager.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/utils/SettingsBackupManager.kt
-@@ -99,6 +99,7 @@ object SettingsBackupManager {
+@@ -99,9 +99,12 @@ object SettingsBackupManager {
          "custom-wifi-button-color" to ValueType.INT,
          "home-button-scale-percent" to ValueType.INT,
          "home-favorite-apps" to ValueType.STRING,
 +        "home-bar-apps" to ValueType.STRING,
          "show-home-favorite-apps" to ValueType.BOOLEAN,
++        "show-add-app-buttons" to ValueType.BOOLEAN,
          "show-home-widgets" to ValueType.BOOLEAN,
          "home-surface-opacity-percent" to ValueType.INT,
-@@ -150,6 +151,7 @@ object SettingsBackupManager {
++        "home-app-box-opacity-percent" to ValueType.INT,
+         "show-home-clock" to ValueType.BOOLEAN,
+         "show-home-speed" to ValueType.BOOLEAN,
+         "use-fixed-sun-location" to ValueType.BOOLEAN,
+@@ -150,6 +153,7 @@ object SettingsBackupManager {
          "ui-scale-home-percent" to ValueType.INT,
          "ui-scale-settings-percent" to ValueType.INT,
          "mic-sample-rate" to ValueType.INT,
@@ -2701,7 +2847,7 @@ index 056c5e2..7def04c 100644
          "gps-navigation" to ValueType.BOOLEAN,
          "show-navigation-notifications" to ValueType.BOOLEAN,
          Settings.KEY_SYNC_MEDIA_SESSION_AA_METADATA to ValueType.BOOLEAN,
-@@ -260,6 +262,7 @@ object SettingsBackupManager {
+@@ -260,6 +264,7 @@ object SettingsBackupManager {
          "auto-request-usb-permission" to ValueType.BOOLEAN,
          "usb-wireless-dongle" to ValueType.BOOLEAN,
          "carplay-box-enabled" to ValueType.BOOLEAN,
@@ -3816,7 +3962,7 @@ index 94b3765..567c84b 100644
 +    <bool name="settings_rail_always_open">false</bool>
  </resources>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index 6b2af96..3f6a1c3 100644
+index 6b2af96..3c5c2ec 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
 @@ -9,7 +9,7 @@
@@ -3973,6 +4119,18 @@ index 6b2af96..3f6a1c3 100644
      <string name="home_action_connect_now">Connect now</string>
      <string name="home_action_search_again">Search again</string>
      <string name="home_action_connect_usb">Connect over USB</string>
+@@ -2066,6 +2092,11 @@
+     <string name="home_action_start_self_mode">Start Self Mode</string>
+     <string name="home_all_apps">All</string>
+     <string name="home_add_favorite">Add app</string>
++    <string name="home_show_add_app">\"Add app\" buttons on the home screen</string>
++    <string name="home_app_boxes">Boxes behind the home screen apps</string>
++    <string name="home_app_boxes_solid">Solid</string>
++    <string name="home_app_boxes_half">See-through</string>
++    <string name="home_app_boxes_none">No box</string>
+     <string name="home_favorite_change">Change</string>
+     <string name="home_add_to_favorites">Add to favorites</string>
+     <string name="home_favorites_full">All four favorites are taken. Long-press one on the home screen to change it.</string>
 diff --git a/app/src/main/res/xml/shortcuts.xml b/app/src/main/res/xml/shortcuts.xml
 index be444dd..2d9bfd6 100644
 --- a/app/src/main/res/xml/shortcuts.xml
@@ -4759,10 +4917,10 @@ index 0000000..fe28e50
 +    fun `one leaves the sound alone`() = assertEquals(listOf(1234, -32768), boosted(1, 1234, -32768))
 +}
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/main/FavoriteAppsPolicyTest.kt b/app/src/test/java/com/andrerinas/openheadunit/main/FavoriteAppsPolicyTest.kt
-index 1337452..b53c3c5 100644
+index 1337452..aa42939 100644
 --- a/app/src/test/java/com/andrerinas/openheadunit/main/FavoriteAppsPolicyTest.kt
 +++ b/app/src/test/java/com/andrerinas/openheadunit/main/FavoriteAppsPolicyTest.kt
-@@ -146,6 +146,21 @@ class FavoriteAppsPolicyTest {
+@@ -146,6 +146,32 @@ class FavoriteAppsPolicyTest {
          )
      }
  
@@ -4772,6 +4930,17 @@ index 1337452..b53c3c5 100644
 +        assertEquals(setOf(0), FavoriteAppsPolicy.shownBarSlots(listOf(e, e, e), 0))
 +        assertEquals(setOf(0, 2), FavoriteAppsPolicy.shownBarSlots(listOf(e, e, app("radio")), 0))
 +        assertEquals(setOf(0, 1, 2), FavoriteAppsPolicy.shownBarSlots(listOf(app("a"), app("b"), app("c")), 0))
++    }
++
++    @Test
++    fun `without the add buttons only slots that hold an app show`() {
++        val e = FavoriteTarget.Empty
++        assertEquals(emptySet<Int>(), FavoriteAppsPolicy.shownBarSlots(listOf(e, e, e), 0, showAdd = false))
++        assertEquals(setOf(2), FavoriteAppsPolicy.shownBarSlots(listOf(e, e, app("radio")), 0, showAdd = false))
++        // The row counts its own four slots only, not the bar's.
++        assertEquals(false, FavoriteAppsPolicy.rowHasTiles(listOf(e, e, e, e, app("radio")), showAdd = false))
++        assertEquals(true, FavoriteAppsPolicy.rowHasTiles(listOf(e, app("radio"), e, e), showAdd = false))
++        assertEquals(true, FavoriteAppsPolicy.rowHasTiles(listOf(e, e, e, e), showAdd = true))
 +    }
 +
 +    @Test
@@ -4786,10 +4955,10 @@ index 1337452..b53c3c5 100644
          assertEquals(
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/main/HomeBarAppsTest.kt b/app/src/test/java/com/andrerinas/openheadunit/main/HomeBarAppsTest.kt
 new file mode 100644
-index 0000000..7128913
+index 0000000..1131e12
 --- /dev/null
 +++ b/app/src/test/java/com/andrerinas/openheadunit/main/HomeBarAppsTest.kt
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,78 @@
 +package com.andrerinas.openheadunit.main
 +
 +import android.app.Application
@@ -4845,6 +5014,27 @@ index 0000000..7128913
 +        val scroll = root.findViewById<View>(R.id.home_bar_scroll)
 +        assertTrue("${tiles.height} in ${scroll.height}", tiles.height <= scroll.height)
 +        assertTrue(root.findViewById<View>(R.id.bar_slot_3).height >= 80)
++    }
++
++    @Test
++    fun `the app box setting clears the box and leaves the app readable`() {
++        val activity = Robolectric.buildActivity(AppCompatActivity::class.java)
++            .also { it.get().setTheme(R.style.AppTheme) }.setup().get()
++        val root = FrameLayout(activity)
++        activity.layoutInflater.inflate(R.layout.fragment_home, root, true)
++        val slot = root.findViewById<android.view.ViewGroup>(R.id.bar_slot_1)
++        val palette = HomeUiHelper.palette(activity, HomeThemePolicy.Mode.DARK)
++        fun pixel(percent: Int): Int {
++            Settings(activity).homeAppBoxOpacityPercent = percent
++            HomeUiHelper.paintFavoriteSlot(activity, slot, true, palette)
++            val ripple = slot.background as android.graphics.drawable.LayerDrawable
++            val fill = ripple.getDrawable(0) as android.graphics.drawable.GradientDrawable
++            return fill.color!!.defaultColor ushr 24
++        }
++        assertEquals(255, pixel(100))
++        assertEquals(128, pixel(50))
++        assertEquals(0, pixel(0))
++        assertEquals(palette.text, slot.findViewById<android.widget.TextView>(R.id.favorite_label).currentTextColor)
 +    }
 +}
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/main/HomeBoxCardTest.kt b/app/src/test/java/com/andrerinas/openheadunit/main/HomeBoxCardTest.kt
@@ -5003,6 +5193,21 @@ index 0000000..2658ce4
 +        assertEquals(0, opened)
 +    }
 +}
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/main/HomeSurfaceOpacityPolicyTest.kt b/app/src/test/java/com/andrerinas/openheadunit/main/HomeSurfaceOpacityPolicyTest.kt
+index 0331893..5e21d8c 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/main/HomeSurfaceOpacityPolicyTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/main/HomeSurfaceOpacityPolicyTest.kt
+@@ -35,4 +35,10 @@ class HomeSurfaceOpacityPolicyTest {
+         assertEquals(0x801C212A.toInt(), HomeSurfaceOpacityPolicy.pressed(tile, 50))
+         assertEquals(tile, HomeSurfaceOpacityPolicy.pressed(tile, HomeSurfaceOpacityPolicy.DEFAULT))
+     }
++
++    @Test
++    fun `a tap on the app box setting goes from solid to see-through to none and back`() {
++        assertEquals(listOf(50, 0, 100), generateSequence(100, HomeSurfaceOpacityPolicy::nextAppBox).drop(1).take(3).toList())
++        assertEquals(50, HomeSurfaceOpacityPolicy.nextAppBox(75))
++    }
+ }
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/main/SettingsPendingCopyTest.kt b/app/src/test/java/com/andrerinas/openheadunit/main/SettingsPendingCopyTest.kt
 index 17b56a9..6f5b7c5 100644
 --- a/app/src/test/java/com/andrerinas/openheadunit/main/SettingsPendingCopyTest.kt
