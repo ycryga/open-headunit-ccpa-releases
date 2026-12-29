@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Builds Open Headunit with wireless Android Auto support for the Carlinkit CPC200-CCPA.
-# Source: https://github.com/andreknieriem/open-headunit (AGPL-3.0), commit de3f35f47fa2202ce1ba0f5e7374caa65622f8ce
+# Source: https://github.com/andreknieriem/open-headunit (AGPL-3.0), commit dd8e61c35234540858d68d0801ea8a129007ff7c
 set -euo pipefail
-SHA=de3f35f47fa2202ce1ba0f5e7374caa65622f8ce
+SHA=dd8e61c35234540858d68d0801ea8a129007ff7c
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
-DIR="${1:-$PWD/open-headunit-ccpa}"
+DIR="${1:-$PWD/open-headunit-ccpa-4.2.3}"
 
 for t in git java; do command -v $t >/dev/null || { echo "Missing: $t. On Ubuntu: sudo apt install git openjdk-17-jdk"; exit 1; }; done
 JV=$(java -version 2>&1 | sed -n 's/.*version "\([0-9]*\).*/\1/p' | head -1)
@@ -35,14 +35,69 @@ fi
 export ANDROID_HOME="$SDK"
 echo "Building with the SDK in $SDK. The first build downloads a lot and can take a while..."
 chmod +x gradlew
-./gradlew :app:assembleGithubDebug --no-daemon
+./gradlew :app:assembleGithubRelease --no-daemon
 echo
 echo "Done. Copy this file to the head unit:"
-find "$PWD/app/build/outputs/apk/github/debug" -name '*.apk'
+find "$PWD/app/build/outputs/apk/github/release" -name '*.apk'
 exit 0
 __PATCH__
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 68a31d6..a5d0549 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -190,7 +190,11 @@ android {
+             val relConfig = signingConfigs.getByName("release")
+             if (relConfig.storeFile != null && relConfig.storeFile!!.exists()) {
+                 signingConfig = relConfig
++            } else {
++                // Same key as the debug build, so it installs over it.
++                signingConfig = signingConfigs.getByName("debug")
+             }
++            ndk { abiFilters += (project.findProperty("abi") as? String ?: "armeabi-v7a") }
+         }
+ 
+         getByName("debug") {
+diff --git a/app/proguard-project.txt b/app/proguard-project.txt
+index ea1aac7..d79ef73 100644
+--- a/app/proguard-project.txt
++++ b/app/proguard-project.txt
+@@ -55,3 +55,6 @@
+ 
+ # Instantiated by Shizuku in a separate process using its class name and public constructor.
+ -keep class com.andrerinas.openheadunit.connection.wifi.scan.WifiScanUserService { *; }
++
++# Readable stacks in crash-log.txt; there is no mapping file on the unit.
++-dontobfuscate
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/App.kt b/app/src/main/java/com/andrerinas/openheadunit/App.kt
+index 86e3635..8e4ea1d 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/App.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/App.kt
+@@ -41,6 +41,7 @@ class App : Application(), Application.ActivityLifecycleCallbacks {
+     override fun attachBaseContext(base: Context?) {
+         super.attachBaseContext(base)
+         MultiDex.install(this)
++        com.andrerinas.openheadunit.utils.CrashLog.install(this)
+     }
+ 
+     override fun onCreate() {
+@@ -194,7 +195,14 @@ class App : Application(), Application.ActivityLifecycleCallbacks {
+         }
+     }
+ 
+-    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
++    override fun onTrimMemory(level: Int) {
++        super.onTrimMemory(level)
++        com.andrerinas.openheadunit.utils.CrashLog.note(this, "TRIM $level")
++    }
++
++    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
++        com.andrerinas.openheadunit.utils.CrashLog.note(this, "SCREEN ${activity.javaClass.simpleName}")
++    }
+     override fun onActivityStarted(activity: Activity) {
+         startedActivityCount++
+         if (startedActivityCount == 1) {
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
-index 4f1005f..fb8ff54 100644
+index 1fd5a00..4f25cf9 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
 @@ -250,6 +250,7 @@ class AapService : Service() {
@@ -321,6 +376,100 @@ index ba96b04..6adaa33 100644
      fun heartbeat(): ByteArray = CarPlayBoxFrameCodec.encode(TYPE_HEARTBEAT)
  
      fun command(n: Int): ByteArray =
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/CrashLog.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/CrashLog.kt
+new file mode 100644
+index 0000000..5094053
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/utils/CrashLog.kt
+@@ -0,0 +1,75 @@
++package com.andrerinas.openheadunit.utils
++
++import android.app.ActivityManager
++import android.content.Context
++import android.os.Debug
++import java.io.File
++import java.text.SimpleDateFormat
++import java.util.Date
++import java.util.Locale
++
++/**
++ * A small file of process starts, screens, memory warnings and Java crashes, kept across restarts.
++ *
++ * Each start also saves the last system log lines this app may read, which hold how the run before it
++ * ended, native crashes included. A start with nothing above it means the system killed the app. It sits in the app's external folder so a file manager can copy it off a unit whose app
++ * will not stay open long enough to export a log.
++ */
++object CrashLog {
++    private const val MAX_BYTES = 256 * 1024
++
++    fun install(context: Context) {
++        // Null while the Application is still attaching, which is when this runs.
++        val app = context.applicationContext ?: context
++        note(app, "START")
++        Thread({ saveLastRun(app) }, "CrashLog").start()
++        val previous = Thread.getDefaultUncaughtExceptionHandler()
++        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
++            note(app, "CRASH on ${thread.name}\n${error.stackTraceToString()}")
++            previous?.uncaughtException(thread, error)
++        }
++    }
++
++    private fun saveLastRun(context: Context) {
++        try {
++            val process = ProcessBuilder("logcat", "-d", "-t", "300", "-v", "threadtime", "-b", "main", "-b", "crash")
++                .redirectErrorStream(true).start()
++            val lines = process.inputStream.bufferedReader().readText()
++            append(file(context), "--- log at start\n$lines--- end\n")
++        } catch (_: Throwable) {
++        }
++    }
++
++    /** Never throws: it runs while the app is starting, short of memory, or already dying. */
++    fun note(context: Context, what: String) {
++        try {
++            append(file(context), "${stamp()} $what ${memory(context)}\n")
++        } catch (_: Throwable) {
++        }
++    }
++
++    fun read(context: Context): String = try {
++        file(context).takeIf { it.exists() }?.readText().orEmpty()
++    } catch (_: Exception) {
++        ""
++    }
++
++    @Synchronized
++    internal fun append(file: File, line: String) {
++        if (file.length() > MAX_BYTES) file.writeText(file.readText().takeLast(MAX_BYTES / 2))
++        file.appendText(line)
++    }
++
++    private fun file(context: Context) = File(context.getExternalFilesDir(null) ?: context.filesDir, "crash-log.txt")
++
++    private fun stamp() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
++
++    private fun memory(context: Context): String {
++        val info = ActivityManager.MemoryInfo()
++        (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
++        val heap = Runtime.getRuntime()
++        return "[free ${info.availMem shr 20} of ${info.totalMem shr 20} MB, low=${info.lowMemory}, " +
++            "java ${(heap.totalMemory() - heap.freeMemory()) shr 20} of ${heap.maxMemory() shr 20} MB, " +
++            "native ${Debug.getNativeHeapAllocatedSize() shr 20} MB]"
++    }
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/LogExporter.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/LogExporter.kt
+index 0838e0b..b61d712 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/utils/LogExporter.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/utils/LogExporter.kt
+@@ -449,7 +449,7 @@ object LogExporter {
+                     "exportElapsedMs=${SystemClock.elapsedRealtime()} " +
+                     "(identifies the exporting app; earlier captured sessions may differ)\n" +
+                     AudioDiagnostics.snapshot(SystemClock.elapsedRealtime()) + "\n" +
+-                    AppLog.recentLogSnapshot() + "\n").toByteArray())
++                    AppLog.recentLogSnapshot() + "\nCrash log:\n" + CrashLog.read(context) + "\n").toByteArray())
+             }
+         } catch (e: Exception) {
+             AppLog.w("LogExporter: could not write the session banner into ${file.name}: ${e.message}")
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxAndroidAutoTest.kt b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxAndroidAutoTest.kt
 new file mode 100644
 index 0000000..80ac1eb
@@ -491,3 +640,34 @@ index cf9fce5..da15e69 100644
 +        waitFor("phone") { logs.any { it.contains("phone is Android Auto") } }
 +    }
  }
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/utils/CrashLogTest.kt b/app/src/test/java/com/andrerinas/openheadunit/utils/CrashLogTest.kt
+new file mode 100644
+index 0000000..6c8216f
+--- /dev/null
++++ b/app/src/test/java/com/andrerinas/openheadunit/utils/CrashLogTest.kt
+@@ -0,0 +1,25 @@
++package com.andrerinas.openheadunit.utils
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import java.io.File
++
++class CrashLogTest {
++    @Test
++    fun `lines add up and an old file is cut to its newest part`() {
++        val file = File.createTempFile("crash", ".txt")
++        try {
++            CrashLog.append(file, "first\n")
++            CrashLog.append(file, "second\n")
++            assertEquals("first\nsecond\n", file.readText())
++
++            file.writeText("x".repeat(300 * 1024) + "recent\n")
++            CrashLog.append(file, "newest\n")
++            assertTrue(file.length() < 200 * 1024)
++            assertTrue(file.readText().endsWith("recent\nnewest\n"))
++        } finally {
++            file.delete()
++        }
++    }
++}
