@@ -10,10 +10,12 @@ The dongle messages were checked against a real CPC200-CCPA (firmware 2025.02.25
 1. Install the APK, for example from a USB drive. It shows up as **OHU CCPA** and installs next to the official Open Headunit.
 2. Force stop AutoKit and any other Open Headunit: only one app can use the dongle.
 3. Open OHU CCPA once with the dongle unplugged.
-4. Set Platform to **Both** and Connection mode to **USB**, and turn on **CarPlay box (experimental)**.
+4. Set Platform to **Both** and Connection mode to **USB**. **CarPlay box (experimental)** must be on; it is by default.
 5. Plug in the dongle, then pair the phone with its **AutoKit** Bluetooth name. The phone needs Wireless Android Auto on.
 
 The app sets the dongle's Wi-Fi to channel 36 (5 GHz). On 2.4 GHz the phone paired but Android Auto never started.
+
+If the phone does not connect, the waiting screen lists each step the dongle reports. The last line shows where it stopped.
 
 On the home screen, one quick swipe down opens the notifications.
 

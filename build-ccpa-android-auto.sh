@@ -42,7 +42,7 @@ find "$PWD/app/build/outputs/apk/github/release" -name '*.apk'
 exit 0
 __PATCH__
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 68a31d6..f1f6587 100644
+index 68a31d6..714069e 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -93,11 +93,11 @@ android {
@@ -55,8 +55,8 @@ index 68a31d6..f1f6587 100644
          targetSdk = 36
 -        versionCode = 134
 -        versionName = "4.2.3"
-+        versionCode = 138
-+        versionName = "4.2.3-ccpa5"
++        versionCode = 140
++        versionName = "4.2.3-ccpa7"
          setProperty("archivesBaseName", "${applicationId}_${versionName}")
          testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
          multiDexEnabled = true
@@ -198,6 +198,31 @@ index 4f2441c..0889f03 100644
      /** Called from each activity's onPause. Sets the cover fact when nothing explains the pause. */
      fun onPaused(activity: Activity, owner: String, userLeft: Boolean) {
          val covered = isCoverPause(activity, userLeft)
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxActivity.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxActivity.kt
+index 1fc4061..46af7c2 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxActivity.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxActivity.kt
+@@ -10,6 +10,7 @@ import android.widget.TextView
+ import androidx.activity.OnBackPressedCallback
+ import androidx.lifecycle.lifecycleScope
+ import com.andrerinas.openheadunit.App
++import com.andrerinas.openheadunit.BuildConfig
+ import com.andrerinas.openheadunit.R
+ import com.andrerinas.openheadunit.aap.AapService
+ import com.andrerinas.openheadunit.connection.CarPlayScreenActivity
+@@ -64,6 +65,12 @@ class CarPlayBoxActivity : CarPlayScreenActivity() {
+         val waitOverlay = findViewById<View>(R.id.carplay_loading_overlay)
+         val waitText = findViewById<TextView>(R.id.carplay_loading_text)
+         val waitBtName = findViewById<TextView>(R.id.carplay_loading_bt_name)
++        val steps = findViewById<TextView>(R.id.carplay_loading_steps)
++        val header = "OHU ${BuildConfig.VERSION_NAME}   Platform: ${App.provide(this).settings.projectionPlatform.key}"
++        steps.visibility = View.VISIBLE
++        lifecycleScope.launch {
++            box.steps.collect { steps.text = (listOf(header) + it).joinToString("\n") }
++        }
+         findViewById<View>(R.id.carplay_loading_cancel).setOnClickListener {
+             manager?.stop("user exit")
+             finish()
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSession.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSession.kt
 index e93b834..d67b9f0 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSession.kt
@@ -336,7 +361,7 @@ index e93b834..d67b9f0 100644
      }
  
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt
-index 668c10a..55e565e 100644
+index 668c10a..4f6b0bd 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt
 @@ -33,6 +33,8 @@ class CarPlayBoxManager(
@@ -356,7 +381,24 @@ index 668c10a..55e565e 100644
      private var linkState = CarPlayBoxLinkSession.State()
      private var decoder = CarPlayBoxFrameCodec.Decoder()
      private val commandCounts = HashMap<Int, Int>()
-@@ -88,7 +91,10 @@ class CarPlayBoxManager(
+@@ -60,6 +63,16 @@ class CarPlayBoxManager(
+     private val boxBtNameFlow = MutableStateFlow<String?>(null)
+     /** The name a wireless box shows to phones over Bluetooth, once the box has sent it. */
+     val boxBtName: StateFlow<String?> get() = boxBtNameFlow
++    private val stepsFlow = MutableStateFlow<List<String>>(emptyList())
++    /** What happened on the link so far, newest last, for the wait screen. */
++    val steps: StateFlow<List<String>> get() = stepsFlow
++    private var startedAt = 0L
++
++    private fun step(line: String) = synchronized(stepsFlow) {
++        AppLog.i("CarPlayBox: step $line")
++        stepsFlow.value = (stepsFlow.value + "${(clock() - startedAt) / 1000}s  $line").takeLast(CarPlayBoxSteps.KEEP)
++    }
++
+     private val hostUiRequestsFlow = MutableStateFlow(0)
+     /** Incremented when the user taps the OEM "Return to Car" icon inside CarPlay on the dongle. */
+     val hostUiRequests: StateFlow<Int> get() = hostUiRequestsFlow
+@@ -88,7 +101,10 @@ class CarPlayBoxManager(
              live = true
              exitedWithNoPhoneAt = null
              this.connection = connection
@@ -368,7 +410,21 @@ index 668c10a..55e565e 100644
              decoder = CarPlayBoxFrameCodec.Decoder()
              commandCounts.clear()
              audioDecodeTypes.clear()
-@@ -232,7 +238,17 @@ class CarPlayBoxManager(
+@@ -97,6 +113,8 @@ class CarPlayBoxManager(
+             lastVideoSize = null
+             videoSizeFlow.value = null
+             boxBtNameFlow.value = null
++            stepsFlow.value = emptyList()
++            startedAt = clock()
+             touchFlags = 2
+             phaseFlow.value = Phase.Idle
+         }
+@@ -228,11 +246,22 @@ class CarPlayBoxManager(
+     }
+ 
+     private fun handle(frame: CarPlayBoxFrameCodec.Frame) {
++        CarPlayBoxSteps.describe(frame.type, frame.payload)?.let { step(it) }
+         when (frame.type) {
              CarPlayBoxMessages.TYPE_VIDEO -> handleVideo(frame.payload)
              CarPlayBoxMessages.TYPE_AUDIO -> handleAudio(frame.payload)
              CarPlayBoxMessages.TYPE_OPEN -> feed(Event.OpenEchoed)
@@ -387,7 +443,7 @@ index 668c10a..55e565e 100644
              CarPlayBoxMessages.TYPE_UNPLUGGED -> feed(Event.PhoneGone)
              CarPlayBoxMessages.TYPE_SOFTWARE_VERSION ->
                  feed(Event.VersionSeen(CarPlayBoxMessages.parseSoftwareVersion(frame.payload)))
-@@ -304,7 +320,13 @@ class CarPlayBoxManager(
+@@ -304,7 +333,13 @@ class CarPlayBoxManager(
                  val wMm = CarPlayDpiPolicy.physicalMm(w, dpi)
                  val hMm = CarPlayDpiPolicy.physicalMm(h, dpi)
                  AppLog.i("CarPlayBox: screen size ${w}x$h at $dpi dpi, sending ${wMm}x$hMm mm")
@@ -402,22 +458,32 @@ index 668c10a..55e565e 100644
                  send(CarPlayBoxMessages.command(CarPlayBoxMessages.CMD_MIC_CAR))
                  send(CarPlayBoxMessages.command(CarPlayBoxMessages.CMD_AUDIO_OVER_USB))
              }
-@@ -316,6 +338,15 @@ class CarPlayBoxManager(
+@@ -316,6 +351,17 @@ class CarPlayBoxManager(
                  AppLog.i("CarPlayBox: keyframe requested ($keyframeReason)")
                  send(CarPlayBoxMessages.command(CarPlayBoxMessages.CMD_KEYFRAME))
              }
 +            Action.SendAndroidAutoSetup -> {
 +                AppLog.i("CarPlayBox: Android Auto mode on")
++                step("app: Android Auto mode on")
 +                send(CarPlayBoxMessages.sendFileInt(CarPlayBoxMessages.FILE_ANDROID_WORK_MODE, 1))
 +                send(CarPlayBoxMessages.command(CarPlayBoxMessages.CMD_WIFI_ENABLE))
 +            }
 +            Action.SendWifiConnect -> {
 +                AppLog.i("CarPlayBox: asking the box to look for the phone")
++                step("app: look for the phone")
 +                send(CarPlayBoxMessages.command(CarPlayBoxMessages.CMD_WIFI_CONNECT))
 +            }
              Action.MicOn -> if (!micOn) {
                  micOn = true
                  AppLog.i("CarPlayBox: microphone on")
+@@ -346,6 +392,7 @@ class CarPlayBoxManager(
+             for (chunk in CarPlayBoxFrameCodec.chunks(frame)) {
+                 if (conn.sendBlocking(chunk, chunk.size, WRITE_TIMEOUT_MS) < 0) {
+                     AppLog.w("CarPlayBox: write failed")
++                    step("app: SENDING FAILED")
+                     return
+                 }
+             }
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt
 index ba96b04..e3101fa 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt
@@ -473,11 +539,95 @@ index ba96b04..e3101fa 100644
      fun heartbeat(): ByteArray = CarPlayBoxFrameCodec.encode(TYPE_HEARTBEAT)
  
      fun command(n: Int): ByteArray =
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxSteps.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxSteps.kt
+new file mode 100644
+index 0000000..9472a02
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxSteps.kt
+@@ -0,0 +1,40 @@
++package com.andrerinas.openheadunit.connection.carplaybox
++
++/** Turns the box's own reports into short lines for the wait screen, so one photo shows where it stops. */
++object CarPlayBoxSteps {
++    const val KEEP = 12
++    private const val TYPE_PHASE = CarPlayBoxMessages.TYPE_PHASE
++    private const val TYPE_BT_CONNECTING = 0x23
++    private const val TYPE_BT_CONNECTED = 0x24
++    private const val TYPE_BT_DISCONNECTED = 0x25
++    private val WIFI_CHANNEL = Regex("\"WiFiChannel\":\\s*(\\d+)")
++
++    /** Null for frames that say nothing about the connection. Phones are named by their address's end only. */
++    fun describe(type: Int, payload: ByteArray): String? = when (type) {
++        CarPlayBoxMessages.TYPE_OPEN -> "dongle answered"
++        CarPlayBoxMessages.TYPE_SOFTWARE_VERSION -> "firmware ${CarPlayBoxMessages.parseSoftwareVersion(payload)}"
++        CarPlayBoxMessages.TYPE_BOX_SETTINGS ->
++            WIFI_CHANNEL.find(String(payload, Charsets.UTF_8))?.let { "dongle Wi-Fi channel ${it.groupValues[1]}" }
++        TYPE_BT_CONNECTING -> "Bluetooth: calling phone ${phone(payload)}"
++        TYPE_BT_CONNECTED -> "Bluetooth: phone ${phone(payload)} CONNECTED"
++        TYPE_BT_DISCONNECTED -> "Bluetooth: phone link closed"
++        CarPlayBoxMessages.TYPE_PLUGGED -> when (val t = CarPlayBoxMessages.parsePluggedPhoneType(payload)) {
++            CarPlayBoxMessages.PHONE_TYPE_ANDROID_AUTO -> "phone ready: Android Auto"
++            CarPlayBoxMessages.PHONE_TYPE_CARPLAY -> "phone ready: CarPlay"
++            else -> "phone ready: type $t"
++        }
++        CarPlayBoxMessages.TYPE_UNPLUGGED -> "phone left"
++        TYPE_PHASE -> CarPlayBoxMessages.parseCommand(payload)?.let { "phase $it" }
++        CarPlayBoxMessages.TYPE_COMMAND -> when (val n = CarPlayBoxMessages.parseCommand(payload)) {
++            1003 -> "dongle is looking for phones"
++            1004 -> "search ended"
++            1005 -> "search ended, no phone answered"
++            1009 -> "phone JOINED the dongle's Wi-Fi"
++            1010 -> "Wi-Fi link closed"
++            else -> n?.takeIf { it > 1005 }?.let { "report $it" }
++        }
++        else -> null
++    }
++
++    private fun phone(payload: ByteArray): String = String(payload, Charsets.UTF_8).trimEnd('\u0000').takeLast(5)
++}
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/usb/UsbLauncherManager.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/usb/UsbLauncherManager.kt
-index 554777e..63de38d 100644
+index 554777e..70e361c 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/usb/UsbLauncherManager.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/connection/usb/UsbLauncherManager.kt
-@@ -773,7 +773,8 @@ class UsbLauncherManager(val service: AapService) {
+@@ -737,12 +737,22 @@ class UsbLauncherManager(val service: AapService) {
+      *                [UsbPlugInPolicy] allows it; an accessory identity is always connected.
+      *                The connection type selection is asked first, for every trigger.
+      */
++    /** Says on screen what became of the dongle, since a refusal otherwise looks like nothing happened. */
++    private fun sayDongle(what: String) =
++        ToastUtils.showToast(service, "Dongle found: $what", Toast.LENGTH_LONG, force = true)
++
+     /**
+      * Opens, asks for or refuses a CarPlay box. False when [device] is not a box, or the setting
+      * is off and the device falls through to the Android Auto rules.
+      */
+     internal fun handleCarPlayBox(device: UsbDevice, userRequested: Boolean = false): Boolean {
+-        if (!CarPlayBoxPolicy.isBox(UsbDeviceCompat.describe(device))) return false
++        if (!CarPlayBoxPolicy.isBox(UsbDeviceCompat.describe(device))) {
++            if (device.vendorId == CARLINKIT_VID) {
++                AppLog.w("CarPlayBox: ${CarPlayBoxPolicy.label(device.vendorId, device.productId)} is not a box: ${UsbDeviceCompat.describe(device)}")
++                sayDongle("not recognised (${CarPlayBoxPolicy.label(device.vendorId, device.productId)})")
++            }
++            return false
++        }
+         val settings = App.provide(service).settings
+         val id = CarPlayBoxPolicy.label(device.vendorId, device.productId)
+         AppLog.i("CarPlayBox: box $id attached; setting ${if (settings.carPlayBoxEnabled) "on" else "off"}")
+@@ -759,6 +769,13 @@ class UsbLauncherManager(val service: AapService) {
+             hasPermission = usbManager.hasPermission(device),
+             userRequested = userRequested,
+         )
++        when (verdict) {
++            CarPlayBoxPolicy.Attach.Disabled -> sayDongle("turn on \"CarPlay box\" in settings")
++            CarPlayBoxPolicy.Attach.AskPermission -> sayDongle("allow USB access")
++            CarPlayBoxPolicy.Attach.Open -> sayDongle("starting, keep the phone unlocked")
++            CarPlayBoxPolicy.Attach.UserExited -> sayDongle("closed by you, plug it in again")
++            else -> {}
++        }
+         when (verdict) {
+             CarPlayBoxPolicy.Attach.NotABox, CarPlayBoxPolicy.Attach.Disabled -> return false
+             CarPlayBoxPolicy.Attach.AlreadyLive, CarPlayBoxPolicy.Attach.UserExited ->
+@@ -773,7 +790,8 @@ class UsbLauncherManager(val service: AapService) {
                  if (box.start(id, StandardUsbProjectionConnection(usbManager, device), raiseOnPhone = background)) {
                      backgroundBox = null
                      if (background) AppLog.i("CarPlayBox: box $id waits for a phone with no screen")
@@ -487,6 +637,15 @@ index 554777e..63de38d 100644
                  }
              }
          }
+@@ -1225,6 +1243,8 @@ class UsbLauncherManager(val service: AapService) {
+          *  when UsbAttachedActivity doesn't fire (common on Chinese MediaTek headunits). */
+         const val ATTACH_FALLBACK_DELAY_MS = 2000L
+ 
++        private const val CARLINKIT_VID = 0x1314
++
+         /** The box the attach screen handed to a stopped service, until its session starts. */
+         @Volatile var backgroundBox: String? = null
+ 
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/HomeShadeSwipe.kt b/app/src/main/java/com/andrerinas/openheadunit/main/HomeShadeSwipe.kt
 new file mode 100644
 index 0000000..9c4e603
@@ -701,6 +860,40 @@ index 0838e0b..b61d712 100644
              }
          } catch (e: Exception) {
              AppLog.w("LogExporter: could not write the session banner into ${file.name}: ${e.message}")
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt
+index efa5cf9..7905b49 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt
+@@ -1030,7 +1030,8 @@ class Settings(private val context: Context) {
+ 
+     /** Opens a plugged-in CarPlay box instead of ignoring it. Off until a real box and iPhone pass. */
+     var carPlayBoxEnabled: Boolean
+-        get() = prefs.getBoolean("carplay-box-enabled", false)
++        // On from the start: this build is for the dongle, and with it off the dongle is ignored in silence.
++        get() = prefs.getBoolean("carplay-box-enabled", true)
+         set(value) { prefs.edit().putBoolean("carplay-box-enabled", value).apply() }
+ 
+     /** Opens an iPhone itself, with no box. Off until an iPhone round passes. */
+diff --git a/app/src/main/res/layout/activity_carplay_box.xml b/app/src/main/res/layout/activity_carplay_box.xml
+index c46c84a..9149cee 100644
+--- a/app/src/main/res/layout/activity_carplay_box.xml
++++ b/app/src/main/res/layout/activity_carplay_box.xml
+@@ -53,6 +53,15 @@
+             android:layout_marginTop="24dp"
+             android:text="@string/cancel"
+             android:textColor="@android:color/white" />
++
++        <TextView
++            android:id="@+id/carplay_loading_steps"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="12dp"
++            android:textColor="#B0B0B0"
++            android:textSize="13sp"
++            android:visibility="gone" />
+     </LinearLayout>
+ 
+ </FrameLayout>
 diff --git a/app/src/main/res/values-ar/strings.xml b/app/src/main/res/values-ar/strings.xml
 index 719e907..4864891 100644
 --- a/app/src/main/res/values-ar/strings.xml
@@ -1206,7 +1399,7 @@ index 0090b19..c9d6ecf 100644
      <string name="usb">USB</string>
      <string name="wifi">Wi-Fi</string>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index 6b2af96..3a89338 100644
+index 6b2af96..2d81954 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
 @@ -9,7 +9,7 @@
@@ -1227,6 +1420,15 @@ index 6b2af96..3a89338 100644
      <string name="remove">Remove</string>
      <string name="usb">USB</string>
      <string name="wifi">WiFi</string>
+@@ -1775,7 +1775,7 @@
+     <string name="scan_with_wireless_helper">Scan this QR Code using the QR Scanner in Wireless Helper on your phone.</string>
+     <string name="share_hotspot_qr_error">Could not retrieve active Wi-Fi hotspot credentials. Please ensure your hotspot is turned on and Location is enabled.</string>
+     <string name="carplay_box_title">CarPlay box (experimental)</string>
+-    <string name="carplay_box_plug_phone">Plug your iPhone into the CarPlay box</string>
++    <string name="carplay_box_plug_phone">Waiting for your phone</string>
+     <string name="carplay_box_bt_name">Or pair your phone over Bluetooth with %1$s</string>
+     <string name="carplay_box_description">Opens a plugged-in CarPlay box. Keep this app open. Untested with an iPhone.</string>
+     <string name="carplay_native_header">Native CarPlay (experimental)</string>
 diff --git a/app/src/main/res/xml/shortcuts.xml b/app/src/main/res/xml/shortcuts.xml
 index be444dd..2d9bfd6 100644
 --- a/app/src/main/res/xml/shortcuts.xml
@@ -1495,6 +1697,43 @@ index cf9fce5..deec498 100644
 +        waitFor("phone") { logs.any { it.contains("phone is Android Auto") } }
 +    }
  }
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxStepsTest.kt b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxStepsTest.kt
+new file mode 100644
+index 0000000..114e169
+--- /dev/null
++++ b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxStepsTest.kt
+@@ -0,0 +1,31 @@
++package com.andrerinas.openheadunit.connection.carplaybox
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Test
++
++class CarPlayBoxStepsTest {
++    private fun le(n: Int) = byteArrayOf(n.toByte(), (n shr 8).toByte(), 0, 0)
++    private fun step(type: Int, payload: ByteArray = ByteArray(0)) = CarPlayBoxSteps.describe(type, payload)
++
++    @Test fun `the frames of a real Android Auto start read as steps`() {
++        assertEquals("dongle Wi-Fi channel 36", step(0x19, """{"HiCar":1,"WiFiChannel":36,"CusCode":""}""".toByteArray()))
++        assertEquals("dongle is looking for phones", step(0x08, le(1003)))
++        assertEquals("Bluetooth: calling phone EE:FF", step(0x23, "AA:BB:CC:DD:EE:FF".toByteArray()))
++        assertEquals("Bluetooth: phone EE:FF CONNECTED", step(0x24, "AA:BB:CC:DD:EE:FF".toByteArray()))
++        assertEquals("phone ready: Android Auto", step(0x02, le(5) + le(1)))
++        assertEquals("phone JOINED the dongle's Wi-Fi", step(0x08, le(1009)))
++    }
++
++    @Test fun `media and routine frames add nothing`() {
++        assertNull(step(0x06, ByteArray(40)))
++        assertNull(step(0x07, ByteArray(40)))
++        assertNull(step(0x08, le(7)))
++        assertNull(step(0x19, "{}".toByteArray()))
++        assertNull(step(0x02 + 0x28))
++    }
++
++    @Test fun `short payloads do not throw`() {
++        for (type in 0..0xCC) step(type)
++    }
++}
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/main/HomeShadeSwipeTest.kt b/app/src/test/java/com/andrerinas/openheadunit/main/HomeShadeSwipeTest.kt
 new file mode 100644
 index 0000000..199f5e9
@@ -1579,6 +1818,31 @@ index 0000000..2658ce4
 +        assertEquals(0, opened)
 +    }
 +}
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/main/SettingsPendingCopyTest.kt b/app/src/test/java/com/andrerinas/openheadunit/main/SettingsPendingCopyTest.kt
+index 17b56a9..6f5b7c5 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/main/SettingsPendingCopyTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/main/SettingsPendingCopyTest.kt
+@@ -163,16 +163,16 @@ class SettingsPendingCopyTest {
+         assertFalse(fields().any { it.name == "advancedSettings" })
+     }
+ 
+-    @Test fun `the CarPlay box switch is off by default and a save writes it only when changed`() {
++    @Test fun `the CarPlay box switch is on by default and a save writes it only when changed`() {
+         val settings = newSettings()
+-        assertFalse(settings.carPlayBoxEnabled)
++        assertTrue(settings.carPlayBoxEnabled)
+         val copy = SettingsPendingCopy()
+         copy.loadFrom(settings)
+         assertFalse(copy.differsFrom(settings))
+-        copy.carPlayBoxEnabled = true
++        copy.carPlayBoxEnabled = false
+         assertTrue(copy.differsFrom(settings))
+         copy.carPlayBoxEnabled?.let { if (it != settings.carPlayBoxEnabled) settings.carPlayBoxEnabled = it }
+-        assertTrue(settings.carPlayBoxEnabled)
++        assertFalse(settings.carPlayBoxEnabled)
+         copy.loadFrom(settings)
+         assertFalse(copy.differsFrom(settings))
+     }
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/utils/CrashLogTest.kt b/app/src/test/java/com/andrerinas/openheadunit/utils/CrashLogTest.kt
 new file mode 100644
 index 0000000..6c8216f
