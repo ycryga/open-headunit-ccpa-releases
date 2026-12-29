@@ -42,7 +42,7 @@ find "$PWD/app/build/outputs/apk/github/release" -name '*.apk'
 exit 0
 __PATCH__
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 68a31d6..c18fb6d 100644
+index 68a31d6..258e675 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -93,11 +93,11 @@ android {
@@ -55,8 +55,8 @@ index 68a31d6..c18fb6d 100644
          targetSdk = 36
 -        versionCode = 134
 -        versionName = "4.2.3"
-+        versionCode = 150
-+        versionName = "4.2.3-ccpa17"
++        versionCode = 151
++        versionName = "4.2.3-ccpa18"
          setProperty("archivesBaseName", "${applicationId}_${versionName}")
          testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
          multiDexEnabled = true
@@ -83,6 +83,20 @@ index ea1aac7..d79ef73 100644
 +
 +# Readable stacks in crash-log.txt; there is no mapping file on the unit.
 +-dontobfuscate
+diff --git a/app/src/github/AndroidManifest.xml b/app/src/github/AndroidManifest.xml
+index 5663810..d638515 100644
+--- a/app/src/github/AndroidManifest.xml
++++ b/app/src/github/AndroidManifest.xml
+@@ -6,6 +6,9 @@
+          ask for it: the user picks "Allow all the time" under the app's location permission. -->
+     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+ 
++    <!-- "Check for updates" downloads the new APK and opens Android's installer, which still asks. -->
++    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
++
+     <application>
+         <service
+             android:name=".aap.DummyVpnService"
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
 index 759e4de..7102a96 100644
 --- a/app/src/main/AndroidManifest.xml
@@ -130,7 +144,7 @@ index 86e3635..8e4ea1d 100644
          startedActivityCount++
          if (startedActivityCount == 1) {
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
-index 1fd5a00..e3c6e55 100644
+index 1fd5a00..347f220 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
 @@ -117,6 +117,7 @@ import com.andrerinas.openheadunit.location.GpsLocationService
@@ -150,13 +164,14 @@ index 1fd5a00..e3c6e55 100644
              aaSessionLive = {
                  commManager.isConnected || commManager.connectionState.value is CommManager.ConnectionState.Connecting
              },
-@@ -250,9 +251,13 @@ class AapService : Service() {
+@@ -250,9 +251,14 @@ class AapService : Service() {
                      preset = com.andrerinas.openheadunit.utils.CarPlayScreenSize.preset(this@AapService, app.settings),
                  )
              },
 +            androidAuto = { app.settings.showsAndroidAuto() },
 +            pickedBtName = { app.settings.carPlayBoxBtName },
 +            useOwnMic = { app.settings.useHeadUnitMicrophone },
++            rightHandDrive = { app.settings.rightHandDrive },
          ).also {
              watchCarModeSource(it.state)
              watchCarPlayBoxRaises(it)
@@ -164,7 +179,7 @@ index 1fd5a00..e3c6e55 100644
              commManager.boxKeys = it
          }
      }
-@@ -265,12 +270,26 @@ class AapService : Service() {
+@@ -265,12 +271,26 @@ class AapService : Service() {
              box.screenRaises.collect { raises ->
                  if (raises != raisedAt) {
                      raisedAt = raises
@@ -192,7 +207,7 @@ index 1fd5a00..e3c6e55 100644
      /** Brings the box screen up the way the AA raise does: directly, over other apps, or by notification. */
      fun raiseCarPlayBox() = raiseCarPlayScreen(CarPlayBoxActivity.intent(this), "CarPlay box")
  
-@@ -454,6 +473,7 @@ class AapService : Service() {
+@@ -454,6 +474,7 @@ class AapService : Service() {
              if (key == Settings.KEY_MEDIA_VOLUME_OFFSET || key == Settings.KEY_ASSISTANT_VOLUME_OFFSET || key == Settings.KEY_NAVIGATION_VOLUME_OFFSET) {
                  serviceScope.launch(Dispatchers.Main) {
                      commManager.updateAudioGains()
@@ -200,7 +215,7 @@ index 1fd5a00..e3c6e55 100644
                  }
              }
  
-@@ -3962,6 +3982,8 @@ class AapService : Service() {
+@@ -3962,6 +3983,8 @@ class AapService : Service() {
          if (carPlayBoxLazy.isInitialized()) {
              carPlayBoxLazy.value.stop("service ending")
              if (commManager.boxKeys === carPlayBoxLazy.value) commManager.boxKeys = null
@@ -209,7 +224,7 @@ index 1fd5a00..e3c6e55 100644
          }
          if (carPlayNativeLazy.isInitialized()) carPlayNativeLazy.value?.stop("service ending")
          if (carPlayWirelessLazy.isInitialized()) carPlayWirelessLazy.value?.stopAll()
-@@ -5007,6 +5029,7 @@ class AapService : Service() {
+@@ -5007,6 +5030,7 @@ class AapService : Service() {
      // -------------------------------------------------------------------------
  
      companion object {
@@ -217,7 +232,7 @@ index 1fd5a00..e3c6e55 100644
          private const val CAR_MODE_OWNER_PREFS = "car_mode_owner"
          private const val CAR_MODE_HELD_KEY = "car-mode-held"
  
-@@ -5054,6 +5077,9 @@ class AapService : Service() {
+@@ -5054,6 +5078,9 @@ class AapService : Service() {
           */
          val scanningState = MutableStateFlow(false)
  
@@ -486,10 +501,10 @@ index e93b834..cf6dade 100644
      }
  
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt
-index 668c10a..3bd0b7f 100644
+index 668c10a..fd958ed 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt
-@@ -33,6 +33,12 @@ class CarPlayBoxManager(
+@@ -33,6 +33,14 @@ class CarPlayBoxManager(
      private val densityDpi: () -> Int,
      private val clock: () -> Long = { SystemClock.elapsedRealtime() },
      private val tickMs: Long = 250L,
@@ -499,10 +514,12 @@ index 668c10a..3bd0b7f 100644
 +    private val pickedBtName: () -> String = { "" },
 +    /** False leaves the recording to the phone. Read at each start. */
 +    private val useOwnMic: () -> Boolean = { true },
++    /** Whether the driver sits on the right. Read at each start. */
++    private val rightHandDrive: () -> Boolean = { false },
  ) : CommManager.BoxKeyTarget {
  
      private val lifecycleLock = Any()
-@@ -42,6 +48,8 @@ class CarPlayBoxManager(
+@@ -42,6 +50,8 @@ class CarPlayBoxManager(
      @Volatile private var connection: ProjectionConnection? = null
      @Volatile private var live = false
      private var tickJob: Job? = null
@@ -511,7 +528,7 @@ index 668c10a..3bd0b7f 100644
      private var linkState = CarPlayBoxLinkSession.State()
      private var decoder = CarPlayBoxFrameCodec.Decoder()
      private val commandCounts = HashMap<Int, Int>()
-@@ -52,6 +60,14 @@ class CarPlayBoxManager(
+@@ -52,6 +62,14 @@ class CarPlayBoxManager(
      @Volatile private var touchFlags = 2
      @Volatile private var keyframeReason = "requested"
      private var readerThread: Thread? = null
@@ -526,7 +543,7 @@ index 668c10a..3bd0b7f 100644
  
      private val phaseFlow = MutableStateFlow<Phase>(Phase.Idle)
      val state: StateFlow<Phase> get() = phaseFlow
-@@ -60,6 +76,16 @@ class CarPlayBoxManager(
+@@ -60,6 +78,16 @@ class CarPlayBoxManager(
      private val boxBtNameFlow = MutableStateFlow<String?>(null)
      /** The name a wireless box shows to phones over Bluetooth, once the box has sent it. */
      val boxBtName: StateFlow<String?> get() = boxBtNameFlow
@@ -543,7 +560,7 @@ index 668c10a..3bd0b7f 100644
      private val hostUiRequestsFlow = MutableStateFlow(0)
      /** Incremented when the user taps the OEM "Return to Car" icon inside CarPlay on the dongle. */
      val hostUiRequests: StateFlow<Int> get() = hostUiRequestsFlow
-@@ -88,7 +114,11 @@ class CarPlayBoxManager(
+@@ -88,7 +116,11 @@ class CarPlayBoxManager(
              live = true
              exitedWithNoPhoneAt = null
              this.connection = connection
@@ -556,7 +573,7 @@ index 668c10a..3bd0b7f 100644
              decoder = CarPlayBoxFrameCodec.Decoder()
              commandCounts.clear()
              audioDecodeTypes.clear()
-@@ -97,11 +127,23 @@ class CarPlayBoxManager(
+@@ -97,11 +129,23 @@ class CarPlayBoxManager(
              lastVideoSize = null
              videoSizeFlow.value = null
              boxBtNameFlow.value = null
@@ -580,7 +597,7 @@ index 668c10a..3bd0b7f 100644
          audioSink.open()
          scope.launch(Dispatchers.IO) {
              val opened = try { connection.connect() } catch (e: Exception) { false }
-@@ -111,7 +153,12 @@ class CarPlayBoxManager(
+@@ -111,7 +155,12 @@ class CarPlayBoxManager(
              }
              if (!live) return@launch
              startReader(connection)
@@ -594,7 +611,7 @@ index 668c10a..3bd0b7f 100644
              if (!live) tickJob?.cancel()
              feed(Event.Started)
          }
-@@ -161,7 +208,17 @@ class CarPlayBoxManager(
+@@ -161,7 +210,17 @@ class CarPlayBoxManager(
          boxUserExited = false
      }
  
@@ -612,7 +629,7 @@ index 668c10a..3bd0b7f 100644
          AppLog.i("CarPlayBox: surface ready ${width}x$height")
          keyframeReason = "surface ready"
          feed(Event.SurfaceReady)
-@@ -185,19 +242,55 @@ class CarPlayBoxManager(
+@@ -185,19 +244,55 @@ class CarPlayBoxManager(
          feed(Event.DecoderAskedKeyframe)
      }
  
@@ -671,7 +688,7 @@ index 668c10a..3bd0b7f 100644
                  if (n < 0) {
                      if (!conn.isConnected) break
                      try { Thread.sleep(20) } catch (_: InterruptedException) { break }
-@@ -224,15 +317,27 @@ class CarPlayBoxManager(
+@@ -224,15 +319,27 @@ class CarPlayBoxManager(
          } catch (e: Exception) {
              if (connection === conn) AppLog.e("CarPlayBox: read failed: ${e.message}")
          }
@@ -701,7 +718,7 @@ index 668c10a..3bd0b7f 100644
              CarPlayBoxMessages.TYPE_UNPLUGGED -> feed(Event.PhoneGone)
              CarPlayBoxMessages.TYPE_SOFTWARE_VERSION ->
                  feed(Event.VersionSeen(CarPlayBoxMessages.parseSoftwareVersion(frame.payload)))
-@@ -240,6 +345,12 @@ class CarPlayBoxManager(
+@@ -240,6 +347,12 @@ class CarPlayBoxManager(
                  val name = CarPlayBoxMessages.parseBoxName(frame.payload) ?: return
                  AppLog.i("CarPlayBox: box Bluetooth name $name")
                  boxBtNameFlow.value = name
@@ -714,7 +731,7 @@ index 668c10a..3bd0b7f 100644
              }
              CarPlayBoxMessages.TYPE_COMMAND -> {
                  val n = CarPlayBoxMessages.parseCommand(frame.payload) ?: return
-@@ -269,7 +380,17 @@ class CarPlayBoxManager(
+@@ -269,7 +382,17 @@ class CarPlayBoxManager(
  
      private fun handleAudio(payload: ByteArray) {
          val header = CarPlayBoxMessages.parseAudio(payload) ?: return
@@ -733,7 +750,7 @@ index 668c10a..3bd0b7f 100644
          val channel = CarPlayBoxAudioRouting.channelFor(header.decodeType, header.audioType) ?: return
          val format = CarPlayBoxAudioFormat.forDecodeType(header.decodeType) ?: return
          if (audioDecodeTypes[channel] != header.decodeType) {
-@@ -304,8 +425,15 @@ class CarPlayBoxManager(
+@@ -304,8 +427,17 @@ class CarPlayBoxManager(
                  val wMm = CarPlayDpiPolicy.physicalMm(w, dpi)
                  val hMm = CarPlayDpiPolicy.physicalMm(h, dpi)
                  AppLog.i("CarPlayBox: screen size ${w}x$h at $dpi dpi, sending ${wMm}x$hMm mm")
@@ -742,7 +759,9 @@ index 668c10a..3bd0b7f 100644
 +                if (offersAndroidAuto) {
 +                    val (aaW, aaH) = CarPlayBoxMessages.androidAutoSize(w, h)
 +                    AppLog.i("CarPlayBox: Android Auto picture ${aaW}x$aaH")
-+                    send(CarPlayBoxMessages.boxSettingsWithAndroidAuto(wMm, hMm, aaW, aaH))
++                    val right = rightHandDrive()
++                    send(CarPlayBoxMessages.boxSettingsWithAndroidAuto(wMm, hMm, aaW, aaH, right))
++                    send(CarPlayBoxMessages.sendFileInt(CarPlayBoxMessages.FILE_HAND_DRIVE_MODE, if (right) 1 else 0))
 +                } else {
 +                    send(CarPlayBoxMessages.boxSettingsPhysicalSize(wMm, hMm))
 +                }
@@ -751,7 +770,7 @@ index 668c10a..3bd0b7f 100644
                  send(CarPlayBoxMessages.command(CarPlayBoxMessages.CMD_AUDIO_OVER_USB))
              }
              Action.SendOpen -> {
-@@ -316,7 +444,19 @@ class CarPlayBoxManager(
+@@ -316,7 +448,19 @@ class CarPlayBoxManager(
                  AppLog.i("CarPlayBox: keyframe requested ($keyframeReason)")
                  send(CarPlayBoxMessages.command(CarPlayBoxMessages.CMD_KEYFRAME))
              }
@@ -772,7 +791,7 @@ index 668c10a..3bd0b7f 100644
                  micOn = true
                  AppLog.i("CarPlayBox: microphone on")
                  mic.start { buf, len -> send(CarPlayBoxMessages.micAudio(buf, len)) }
-@@ -328,6 +468,7 @@ class CarPlayBoxManager(
+@@ -328,6 +472,7 @@ class CarPlayBoxManager(
              }
              Action.RequestHostUi -> {
                  AppLog.i("CarPlayBox: box requested host UI (OEM icon tapped)")
@@ -780,7 +799,7 @@ index 668c10a..3bd0b7f 100644
                  hostUiRequestsFlow.value = hostUiRequestsFlow.value + 1
              }
              Action.RaiseScreen -> screenRaisesFlow.value = screenRaisesFlow.value + 1
-@@ -346,6 +487,7 @@ class CarPlayBoxManager(
+@@ -346,6 +491,7 @@ class CarPlayBoxManager(
              for (chunk in CarPlayBoxFrameCodec.chunks(frame)) {
                  if (conn.sendBlocking(chunk, chunk.size, WRITE_TIMEOUT_MS) < 0) {
                      AppLog.w("CarPlayBox: write failed")
@@ -788,7 +807,7 @@ index 668c10a..3bd0b7f 100644
                      return
                  }
              }
-@@ -354,5 +496,6 @@ class CarPlayBoxManager(
+@@ -354,5 +500,6 @@ class CarPlayBoxManager(
  
      private companion object {
          const val WRITE_TIMEOUT_MS = 2000
@@ -796,10 +815,10 @@ index 668c10a..3bd0b7f 100644
      }
  }
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt
-index ba96b04..2855c67 100644
+index ba96b04..c5c8788 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt
-@@ -23,12 +23,34 @@ object CarPlayBoxMessages {
+@@ -23,12 +23,37 @@ object CarPlayBoxMessages {
      const val TYPE_SOFTWARE_VERSION = 0xCC
  
      const val CMD_MIC_CAR = 7
@@ -813,6 +832,9 @@ index ba96b04..2855c67 100644
 +    const val CMD_WIFI_ENABLE = 1000
 +    const val CMD_WIFI_CONNECT = 1002
 +    const val CMD_REQUEST_VIDEO_FOCUS = 500
++
++    /** 1 for a driver on the right. AutoKit writes it at every start. */
++    const val FILE_HAND_DRIVE_MODE = "/tmp/hand_drive_mode"
 +
 +    /** Written as 1, the box offers Android Auto. It falls back to 0 when the box leaves the bus. */
 +    const val FILE_ANDROID_WORK_MODE = "/etc/android_work_mode"
@@ -834,16 +856,16 @@ index ba96b04..2855c67 100644
      const val PHONE_WORK_MODE_CARPLAY = 2
      const val VIDEO_HEADER_SIZE = 20
      const val AUDIO_HEADER_SIZE = 12
-@@ -49,6 +71,37 @@ object CarPlayBoxMessages {
+@@ -49,6 +74,37 @@ object CarPlayBoxMessages {
              """{"screenPhysicalW":$widthMm,"screenPhysicalH":$heightMm}""".toByteArray(Charsets.UTF_8),
          )
  
 +    /** [boxSettingsPhysicalSize] plus the box's Wi-Fi channel and the picture size it asks an Android Auto phone for. */
-+    fun boxSettingsWithAndroidAuto(widthMm: Int, heightMm: Int, aaWidth: Int, aaHeight: Int): ByteArray =
++    fun boxSettingsWithAndroidAuto(widthMm: Int, heightMm: Int, aaWidth: Int, aaHeight: Int, rightHandDrive: Boolean): ByteArray =
 +        CarPlayBoxFrameCodec.encode(
 +            TYPE_BOX_SETTINGS,
 +            ("""{"screenPhysicalW":$widthMm,"screenPhysicalH":$heightMm,""" +
-+                """"WiFiChannel":$ANDROID_AUTO_WIFI_CHANNEL,""" +
++                """"WiFiChannel":$ANDROID_AUTO_WIFI_CHANNEL,"drivePosition":${if (rightHandDrive) 1 else 0},""" +
 +                """"androidAutoSizeW":$aaWidth,"androidAutoSizeH":$aaHeight}""").toByteArray(Charsets.UTF_8),
 +        )
 +
@@ -1286,7 +1308,7 @@ index 554777e..d2cdac0 100644
          @Volatile var backgroundBox: String? = null
  
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/MicRecorder.kt b/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/MicRecorder.kt
-index 5c4dff5..f8526e7 100644
+index 5c4dff5..97da493 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/MicRecorder.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/MicRecorder.kt
 @@ -25,6 +25,8 @@ import com.andrerinas.openheadunit.utils.Settings
@@ -1298,7 +1320,33 @@ index 5c4dff5..f8526e7 100644
      private val enqueueLifecycle: (() -> Unit) -> Unit = ::postLifecycle
  ) {
  
-@@ -117,6 +119,14 @@ class MicRecorder(
+@@ -86,6 +88,7 @@ class MicRecorder(
+         var bytes = 0L
+         var emptyReads = 0
+         var peak = 0
++        var boost = 1
+     }
+     @Volatile private var activeCapture: CaptureRun? = null
+     var listener: Listener? = null
+@@ -102,6 +105,17 @@ class MicRecorder(
+         private val lifecycle = java.util.concurrent.Executors.newSingleThreadExecutor { job ->
+             Thread(job, "mic_lifecycle").apply { isDaemon = true }
+         }
++        /** Makes 16-bit little-endian samples [times] louder in place, holding at the limit instead of wrapping. */
++        internal fun boostPcm16(buf: ByteArray, len: Int, times: Int) {
++            if (times == 1) return
++            for (i in 0 until len - 1 step 2) {
++                val sample = ((buf[i + 1].toInt() shl 8) or (buf[i].toInt() and 0xFF)) * times
++                val held = sample.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
++                buf[i] = held.toByte()
++                buf[i + 1] = (held shr 8).toByte()
++            }
++        }
++
+         internal fun postLifecycle(job: () -> Unit) { lifecycle.execute(job) }
+ 
+         // Sentinel value stored in settings to indicate Bluetooth SCO mode
+@@ -117,6 +131,14 @@ class MicRecorder(
          var holdsCommunicationMode = false
              private set
  
@@ -1313,7 +1361,7 @@ index 5c4dff5..f8526e7 100644
          /** RECORD_AUDIO is missing, or a ROM has revoked its app-op. */
          const val ERROR_NO_PERMISSION = -3
  
-@@ -171,7 +181,11 @@ class MicRecorder(
+@@ -171,7 +193,11 @@ class MicRecorder(
          val run = activeCapture
          activeCapture = null
          run?.thread?.interrupt()
@@ -1326,13 +1374,22 @@ index 5c4dff5..f8526e7 100644
          val record = audioRecord
          audioRecord = null
          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && run != null) {
-@@ -538,7 +552,8 @@ class MicRecorder(
+@@ -255,6 +281,7 @@ class MicRecorder(
+         val bytes = if (converter == null) run.buffer else run.wireBuffer
+         val wireLen = converter?.decimate(run.buffer, len, bytes) ?: len
+         if (wireLen > 0) {
++            boostPcm16(bytes, wireLen, run.boost)
+             val peak = peakAmplitude(bytes, wireLen)
+             run.peak = maxOf(run.peak, peak)
+             run.listener?.onMicDataAvailable(bytes, wireLen, peak)
+@@ -538,7 +565,9 @@ class MicRecorder(
                  logRoutedDevice(audioRecord)
              }
  
 -            val run = CaptureRun(audioRecord!!, source, micBufferSize, decimationFactor, listener)
 +            val run = CaptureRun(audioRecord!!, source, readBytes?.times(decimationFactor) ?: micBufferSize,
 +                decimationFactor, listener)
++            run.boost = settings.micBoost
              run.thread = Thread({
                  requestAudioThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
                  try {
@@ -1582,7 +1639,7 @@ index 1c8490f..a902c49 100644
          AppLog.i("dispatchKeyEvent: keyCode=%d, action=%d", event.keyCode, event.action)
  
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/MicSettingsFragment.kt b/app/src/main/java/com/andrerinas/openheadunit/main/MicSettingsFragment.kt
-index 79270e6..4352fd3 100644
+index 79270e6..20729ce 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/main/MicSettingsFragment.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/main/MicSettingsFragment.kt
 @@ -31,6 +31,7 @@ import android.media.audiofx.NoiseSuppressor
@@ -1593,7 +1650,39 @@ index 79270e6..4352fd3 100644
  
  class MicSettingsFragment : Fragment() {
      private lateinit var settings: Settings
-@@ -200,6 +201,19 @@ class MicSettingsFragment : Fragment() {
+@@ -42,6 +43,7 @@ class MicSettingsFragment : Fragment() {
+     // Pending states
+     private var pendingUseHeadUnitMicrophone: Boolean? = null
+     private var pendingMicSampleRate: Int? = null
++    private var pendingMicBoost: Int? = null
+     private var pendingMicPreferredDevice: String? = null
+     private var pendingMicInputSource: Int? = null
+     private var pendingMicEchoCanceler: Boolean? = null
+@@ -64,6 +66,7 @@ class MicSettingsFragment : Fragment() {
+         // Initialize pending state
+         pendingUseHeadUnitMicrophone = settings.useHeadUnitMicrophone
+         pendingMicSampleRate = settings.micSampleRate
++        pendingMicBoost = settings.micBoost
+         pendingMicPreferredDevice = settings.micPreferredDevice
+         pendingMicInputSource = settings.micInputSource
+         pendingMicEchoCanceler = settings.micEchoCanceler
+@@ -126,6 +129,7 @@ class MicSettingsFragment : Fragment() {
+ 
+     private fun saveSettings() {
+         pendingUseHeadUnitMicrophone?.let { if (it != settings.useHeadUnitMicrophone) settings.useHeadUnitMicrophone = it }
++        pendingMicBoost?.let { if (it != settings.micBoost) settings.micBoost = it }
+         pendingMicSampleRate?.let { if (it != settings.micSampleRate) settings.micSampleRate = it }
+         pendingMicPreferredDevice?.let { if (it != settings.micPreferredDevice) settings.micPreferredDevice = it }
+         pendingMicInputSource?.let { if (it != settings.micInputSource) settings.micInputSource = it }
+@@ -152,6 +156,7 @@ class MicSettingsFragment : Fragment() {
+     private fun checkChanges() {
+         val anyChange = pendingUseHeadUnitMicrophone != settings.useHeadUnitMicrophone ||
+                 pendingMicSampleRate != settings.micSampleRate ||
++                pendingMicBoost != settings.micBoost ||
+                 pendingMicPreferredDevice != settings.micPreferredDevice ||
+                 pendingMicInputSource != settings.micInputSource ||
+                 pendingMicEchoCanceler != settings.micEchoCanceler ||
+@@ -200,6 +205,31 @@ class MicSettingsFragment : Fragment() {
      private fun addMicDetailRows(items: MutableList<SettingItem>) {
          items.add(SettingItem.InfoBanner("micWireFormat", R.string.mic_wire_format_info))
  
@@ -1608,6 +1697,18 @@ index 79270e6..4352fd3 100644
 +                else -> getString(R.string.mic_last_recording_heard, (last * 100 + 32766) / 32767, MicRecorder.lastSeconds)
 +            },
 +            onClick = { _ -> updateSettingsList() }
++        ))
++
++        items.add(SettingItem.SettingEntry(
++            stableId = "micBoost",
++            nameResId = R.string.mic_boost,
++            value = pendingMicBoost!!.let { if (it == 1) getString(R.string.mic_boost_off) else getString(R.string.mic_boost_times, it) },
++            onClick = { _ ->
++                val boosts = Settings.MicBoosts
++                pendingMicBoost = boosts[(boosts.indexOf(pendingMicBoost!!) + 1) % boosts.size]
++                checkChanges()
++                updateSettingsList()
++            }
 +        ))
 +
          // Mic capture rate. A compatibility control, not a quality one: reporters raised it hoping
@@ -1630,7 +1731,7 @@ index 3899b1b..3feae17 100644
          setContentView(R.layout.activity_settings)
  
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt b/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt
-index f95df78..3e16ad6 100644
+index f95df78..ab421c2 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt
 @@ -78,6 +78,7 @@ import com.andrerinas.openheadunit.main.settings.requestScreenOffGrant
@@ -1650,13 +1751,15 @@ index f95df78..3e16ad6 100644
      // The complete, unfiltered list built by updateSettingsList(); rendering filters this.
      private var fullSettingsList: List<SettingItem> = emptyList()
  
-@@ -152,9 +155,8 @@ class SettingsFragment : Fragment() {
+@@ -151,10 +154,9 @@ class SettingsFragment : Fragment() {
+     // Wireless items here only appear in Basic when the user connects wirelessly (see filterSettings).
      private val basicSettingIds = setOf(
          // General
-         "autoOptimize", "projectionPlatform", "connectionMode", "appLanguage", "listenForUsbDevices", "autoRequestUsbPermission", "usbWirelessDongle",
+-        "autoOptimize", "projectionPlatform", "connectionMode", "appLanguage", "listenForUsbDevices", "autoRequestUsbPermission", "usbWirelessDongle",
 -        // Apple CarPlay
 -        "carPlayBoxEnabled", "carPlayNativeEnabled", "carPlayNativeStatus", "carPlayIdentityImport", "carPlayBluetoothAddress",
 -        "carPlayWirelessLink", "carPlayNetworkSsid", "carPlayNetworkPassword",
++        "autoOptimize", "projectionPlatform", "connectionMode", "appLanguage", "driverSide", "check_for_updates", "listenForUsbDevices", "autoRequestUsbPermission", "usbWirelessDongle",
 +        // The dongle. Native CarPlay needs a certificate and a key, so it is left to Advanced.
 +        "carPlayBoxEnabled", "carPlayBoxBtName",
          // Wireless (shown in Basic only when WiFi is among the selected connection modes).
@@ -1705,7 +1808,27 @@ index f95df78..3e16ad6 100644
          if (pending.saveCarPlayNativeTo(settings)) restartCarPlayWireless()
  
          val wirelessConfigBefore = wirelessRearmConfig()
-@@ -1223,6 +1231,31 @@ class SettingsFragment : Fragment() {
+@@ -1072,6 +1080,19 @@ class SettingsFragment : Fragment() {
+             }
+         ))
+ 
++        // Saved at once: Vehicle information edits the same setting with its own Save.
++        items.add(SettingItem.ToggleSettingEntry(
++            stableId = "driverSide",
++            nameResId = R.string.right_hand_drive,
++            descriptionResId = R.string.right_hand_drive_description,
++            helpResId = R.string.right_hand_drive_help,
++            isChecked = settings.rightHandDrive,
++            onCheckedChanged = { isChecked ->
++                settings.rightHandDrive = isChecked
++                updateSettingsList()
++            }
++        ))
++
+         items.add(SettingItem.SettingEntry(
+             stableId = "vehicleInfoSettings",
+             nameResId = R.string.vehicle_info_settings,
+@@ -1223,6 +1244,31 @@ class SettingsFragment : Fragment() {
              }
          ))
  
@@ -1737,7 +1860,7 @@ index f95df78..3e16ad6 100644
          items.add(SettingItem.SubHeader("carPlayNative", R.string.carplay_native_header))
          val nativeUnavailable = carPlayNativeUnavailable()
          items.add(SettingItem.ToggleSettingEntry(
-@@ -3104,22 +3137,7 @@ class SettingsFragment : Fragment() {
+@@ -3104,22 +3150,7 @@ class SettingsFragment : Fragment() {
              stableId = "resetSettings",
              nameResId = R.string.reset_settings,
              value = getString(R.string.reset_settings_description),
@@ -1761,7 +1884,7 @@ index f95df78..3e16ad6 100644
          ))
  
          // --- Debug Settings ---
-@@ -3510,15 +3528,6 @@ class SettingsFragment : Fragment() {
+@@ -3510,15 +3541,6 @@ class SettingsFragment : Fragment() {
              }
          ))
  
@@ -1777,7 +1900,7 @@ index f95df78..3e16ad6 100644
          fullSettingsList = items
          renderSettings(scrollState)
      }
-@@ -3529,7 +3538,17 @@ class SettingsFragment : Fragment() {
+@@ -3529,7 +3551,17 @@ class SettingsFragment : Fragment() {
              advanced = settings.isAdvancedSettingsActive,
              railCollapsed = settings.settingsRailCollapsed,
              onBack = { handleBackPress() },
@@ -1796,7 +1919,7 @@ index f95df78..3e16ad6 100644
              onSave = { saveSettings() },
              // The tier is a view choice and saves at once, so it never counts as an unsaved change.
              onTierChanged = { advanced ->
-@@ -3581,12 +3600,18 @@ class SettingsFragment : Fragment() {
+@@ -3581,12 +3613,18 @@ class SettingsFragment : Fragment() {
              textResId = R.string.settings_search_no_results,
              text = getString(R.string.settings_search_no_results, searchQuery.trim())
          )
@@ -1817,7 +1940,7 @@ index f95df78..3e16ad6 100644
          }
      }
  
-@@ -5964,6 +5989,10 @@ class SettingsFragment : Fragment() {
+@@ -5964,6 +6002,10 @@ class SettingsFragment : Fragment() {
          @JvmStatic
          var carriedScroll: android.os.Parcelable? = null
  
@@ -1828,6 +1951,64 @@ index f95df78..3e16ad6 100644
          /**
           * The external-Bluetooth probe runs here rather than on the fragment's scope, and its
           * verdict lives here rather than on the instance.
+@@ -6126,6 +6168,38 @@ class SettingsFragment : Fragment() {
+         alertDialog.show()
+     }
+ 
++    /** Downloads the update and hands it to Android's installer. The browser stays as the way out. */
++    private fun downloadAndInstall(ctx: Context, apkUrl: String) {
++        val dialog = MaterialAlertDialogBuilder(ctx, R.style.DarkAlertDialog)
++            .setTitle(R.string.update_install)
++            .setMessage(getString(R.string.update_downloading, 0))
++            .setNegativeButton(R.string.cancel, null)
++            .setCancelable(false)
++            .create()
++        val job = viewLifecycleOwner.lifecycleScope.launch {
++            val done = try {
++                val file = UpdateChecker.download(ctx, apkUrl) { dialog.setMessage(getString(R.string.update_downloading, it)) }
++                UpdateChecker.install(ctx, file)
++                true
++            } catch (e: kotlinx.coroutines.CancellationException) {
++                throw e
++            } catch (e: Exception) {
++                AppLog.e("SettingsFragment: update download or install failed", e)
++                false
++            } finally {
++                dialog.dismiss()
++            }
++            if (!done) MaterialAlertDialogBuilder(ctx, R.style.DarkAlertDialog)
++                .setTitle(R.string.update_install)
++                .setMessage(R.string.update_install_failed)
++                .setNegativeButton(R.string.cancel, null)
++                .setPositiveButton(R.string.download_apk) { _, _ -> UpdateChecker.openGitHubReleases(ctx, apkUrl) }
++                .show()
++        }
++        dialog.setOnDismissListener { job.cancel() }
++        dialog.show()
++    }
++
+     private fun handleCheckForUpdates() {
+         val ctx = context ?: return
+         ToastUtils.showToast(ctx, R.string.checking_for_updates, Toast.LENGTH_SHORT, force = true)
+@@ -6155,13 +6229,13 @@ class SettingsFragment : Fragment() {
+                         } else {
+                             val (primary, secondary) = UpdateLinkPolicy.choices(info.apkUrl)
+                             val open = { choice: UpdateLinkPolicy.Choice ->
+-                                val apk = choice == UpdateLinkPolicy.Choice.APK
+-                                val link = if (apk) info.apkUrl ?: info.releaseUrl else info.releaseUrl
+-                                AppLog.i("SettingsFragment: opening update link (${if (apk) "apk" else "release page"}) $link")
+-                                UpdateChecker.openGitHubReleases(ctx, link)
++                                val apkUrl = info.apkUrl.takeIf { choice == UpdateLinkPolicy.Choice.APK }
++                                AppLog.i("SettingsFragment: update: ${apkUrl ?: info.releaseUrl}")
++                                if (apkUrl != null) downloadAndInstall(ctx, apkUrl)
++                                else UpdateChecker.openGitHubReleases(ctx, info.releaseUrl)
+                             }
+                             val label = { choice: UpdateLinkPolicy.Choice ->
+-                                if (choice == UpdateLinkPolicy.Choice.APK) R.string.download_apk else R.string.open_github_releases
++                                if (choice == UpdateLinkPolicy.Choice.APK) R.string.update_install else R.string.open_github_releases
+                             }
+                             builder.setPositiveButton(label(primary)) { _, _ -> open(primary) }
+                             if (secondary != null) {
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/SettingsPendingCopy.kt b/app/src/main/java/com/andrerinas/openheadunit/main/SettingsPendingCopy.kt
 index 5558eef..c30205b 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/main/SettingsPendingCopy.kt
@@ -2349,10 +2530,22 @@ index 0838e0b..b61d712 100644
          } catch (e: Exception) {
              AppLog.w("LogExporter: could not write the session banner into ${file.name}: ${e.message}")
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt
-index efa5cf9..7bbc7cc 100644
+index efa5cf9..8eb5661 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt
-@@ -1030,9 +1030,15 @@ class Settings(private val context: Context) {
+@@ -253,6 +253,11 @@ class Settings(private val context: Context) {
+         get() = prefs.getInt("ui-scale-exit-dialog-percent", 100).coerceIn(100, 150)
+         set(value) { prefs.edit().putInt("ui-scale-exit-dialog-percent", value.coerceIn(100, 150)).apply() }
+ 
++    /** For a head unit whose microphone hears the driver only faintly. Read at each recording. */
++    var micBoost: Int
++        get() = prefs.getInt("mic-boost", 1).takeIf { it in MicBoosts } ?: 1
++        set(value) { prefs.edit().putInt("mic-boost", value).apply() }
++
+     /**
+      * The rate the microphone hardware is opened at when 16 kHz cannot be opened. Not what the phone
+      * receives: that is always 16 kHz mono, because Android Auto validates the announced config and
+@@ -1030,9 +1035,15 @@ class Settings(private val context: Context) {
  
      /** Opens a plugged-in CarPlay box instead of ignoring it. Off until a real box and iPhone pass. */
      var carPlayBoxEnabled: Boolean
@@ -2369,7 +2562,7 @@ index efa5cf9..7bbc7cc 100644
      /** Opens an iPhone itself, with no box. Off until an iPhone round passes. */
      var carPlayNativeEnabled: Boolean
          get() = prefs.getBoolean("carplay-native-enabled", false)
-@@ -2252,10 +2258,16 @@ class Settings(private val context: Context) {
+@@ -2252,10 +2263,16 @@ class Settings(private val context: Context) {
              prefs.edit().putInt("home-button-scale-percent", valid).apply()
          }
  
@@ -2389,8 +2582,18 @@ index efa5cf9..7bbc7cc 100644
  
      /** The one-time hint on the launcher home that a touch and hold on an empty spot adds pages. */
      var homePagesHintShown: Boolean
+@@ -2957,6 +2974,9 @@ class Settings(private val context: Context) {
+          */
+         val MicSampleRates = listOf(16000, 48000)
+ 
++        /** How many times louder the microphone is made. 1 leaves it alone. */
++        val MicBoosts = listOf(1, 2, 4, 8)
++
+         fun getNextMicSampleRate(currentRate: Int): Int {
+             val currentIndex = MicSampleRates.indexOf(currentRate)
+             return if (currentIndex != -1 && currentIndex < MicSampleRates.size - 1) {
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/SettingsBackupManager.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/SettingsBackupManager.kt
-index 056c5e2..37fcd38 100644
+index 056c5e2..7def04c 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/utils/SettingsBackupManager.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/utils/SettingsBackupManager.kt
 @@ -99,6 +99,7 @@ object SettingsBackupManager {
@@ -2401,7 +2604,15 @@ index 056c5e2..37fcd38 100644
          "show-home-favorite-apps" to ValueType.BOOLEAN,
          "show-home-widgets" to ValueType.BOOLEAN,
          "home-surface-opacity-percent" to ValueType.INT,
-@@ -260,6 +261,7 @@ object SettingsBackupManager {
+@@ -150,6 +151,7 @@ object SettingsBackupManager {
+         "ui-scale-home-percent" to ValueType.INT,
+         "ui-scale-settings-percent" to ValueType.INT,
+         "mic-sample-rate" to ValueType.INT,
++        "mic-boost" to ValueType.INT,
+         "gps-navigation" to ValueType.BOOLEAN,
+         "show-navigation-notifications" to ValueType.BOOLEAN,
+         Settings.KEY_SYNC_MEDIA_SESSION_AA_METADATA to ValueType.BOOLEAN,
+@@ -260,6 +262,7 @@ object SettingsBackupManager {
          "auto-request-usb-permission" to ValueType.BOOLEAN,
          "usb-wireless-dongle" to ValueType.BOOLEAN,
          "carplay-box-enabled" to ValueType.BOOLEAN,
@@ -2409,6 +2620,147 @@ index 056c5e2..37fcd38 100644
          "carplay-native-enabled" to ValueType.BOOLEAN,
          "carplay-wireless-link" to ValueType.INT,
          "carplay-network-ssid" to ValueType.STRING,
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/UpdateChecker.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/UpdateChecker.kt
+index 30bbafb..cb14f0a 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/utils/UpdateChecker.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/utils/UpdateChecker.kt
+@@ -4,12 +4,17 @@ import android.content.Context
+ import android.content.Intent
+ import android.net.Uri
+ import android.os.Build
++import androidx.core.content.FileProvider
+ import com.andrerinas.openheadunit.BuildConfig
+ import com.andrerinas.openheadunit.ssl.ConscryptInitializer
+ import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.ensureActive
+ import kotlinx.coroutines.withContext
+ import org.json.JSONArray
++import org.json.JSONObject
+ import java.io.BufferedReader
++import java.io.File
++import java.io.IOException
+ import java.io.InputStreamReader
+ import java.net.HttpURLConnection
+ import java.net.URL
+@@ -64,6 +69,8 @@ data class AppVersion(
+                         stage = 2
+                         preNum = suffix.removePrefix("rc").toIntOrNull() ?: 0
+                     }
++                    // This build's own counter: it goes up on top of a stable version.
++                    suffix.startsWith("ccpa") -> preNum = suffix.removePrefix("ccpa").toIntOrNull() ?: 0
+                 }
+             }
+ 
+@@ -83,8 +90,9 @@ data class UpdateInfo(
+ 
+ object UpdateChecker {
+     private const val TAG = "UpdateChecker"
+-    private const val GITHUB_RELEASES_API = "https://api.github.com/repos/andreknieriem/open-headunit/releases?per_page=5"
+-    const val GITHUB_RELEASES_WEB = "https://github.com/andreknieriem/open-headunit/releases"
++    // Only the release marked latest: the full list is not newest first, and an old 4.3.0 beta leads it.
++    private const val GITHUB_RELEASES_API = "https://api.github.com/repos/ycryga/open-headunit-ccpa-releases/releases/latest"
++    const val GITHUB_RELEASES_WEB = "https://github.com/ycryga/open-headunit-ccpa-releases/releases"
+ 
+     fun isPlayStoreInstallation(context: Context): Boolean {
+         if (BuildConfig.FLAVOR == "playstore") return true
+@@ -103,17 +111,8 @@ object UpdateChecker {
+ 
+     suspend fun check(context: Context): Result<UpdateInfo> = withContext(Dispatchers.IO) {
+         try {
+-            val url = URL(GITHUB_RELEASES_API)
+-            val conn = (url.openConnection() as HttpURLConnection).apply {
+-                connectTimeout = 8000
+-                readTimeout = 8000
+-                requestMethod = "GET"
+-                setRequestProperty("User-Agent", "OpenHeadunit-App")
+-                setRequestProperty("Accept", "application/vnd.github.v3+json")
+-            }
+-            if (conn is HttpsURLConnection) {
+-                ConscryptInitializer.httpsSocketFactory(context)?.let { conn.sslSocketFactory = it }
+-            }
++            val conn = connect(context, GITHUB_RELEASES_API)
++            conn.setRequestProperty("Accept", "application/vnd.github.v3+json")
+ 
+             val code = conn.responseCode
+             if (code != 200) {
+@@ -124,7 +123,7 @@ object UpdateChecker {
+                 BufferedReader(InputStreamReader(stream)).readText()
+             }
+ 
+-            val releasesJson = JSONArray(responseText)
++            val releasesJson = JSONArray().put(JSONObject(responseText))
+             if (releasesJson.length() == 0) {
+                 return@withContext Result.failure(Exception("No releases found"))
+             }
+@@ -169,6 +168,68 @@ object UpdateChecker {
+         }
+     }
+ 
++    private fun connect(context: Context, url: String): HttpURLConnection {
++        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
++            connectTimeout = 8000
++            readTimeout = 8000
++            requestMethod = "GET"
++            setRequestProperty("User-Agent", "OpenHeadunit-App")
++        }
++        if (conn is HttpsURLConnection) {
++            ConscryptInitializer.httpsSocketFactory(context)?.let { conn.sslSocketFactory = it }
++        }
++        return conn
++    }
++
++    /** Fetches the APK to the cache. Throws unless all of it arrived and it is this app. [onPercent] runs on the main thread. */
++    suspend fun download(context: Context, apkUrl: String, onPercent: (Int) -> Unit): File = withContext(Dispatchers.IO) {
++        // Before Android 7 the installer reads the file itself, so it cannot be in the private cache.
++        val dir = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) context.cacheDir else context.externalCacheDir ?: context.cacheDir
++        val file = File(dir, "update.apk")
++        val conn = connect(context, apkUrl)
++        try {
++            if (conn.responseCode != 200) throw IOException("HTTP error ${conn.responseCode}")
++            val total = conn.contentLength
++            var got = 0L
++            var shown = 0
++            conn.inputStream.use { input ->
++                file.outputStream().use { output ->
++                    val buf = ByteArray(64 * 1024)
++                    while (true) {
++                        ensureActive()
++                        val n = input.read(buf)
++                        if (n < 0) break
++                        output.write(buf, 0, n)
++                        got += n
++                        val percent = if (total > 0) (got * 100 / total).toInt() else 0
++                        if (percent != shown) {
++                            shown = percent
++                            withContext(Dispatchers.Main) { onPercent(percent) }
++                        }
++                    }
++                }
++            }
++            if (total > 0 && got != total.toLong()) throw IOException("got $got of $total bytes")
++        } finally {
++            conn.disconnect()
++        }
++        val name = context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)?.packageName
++        if (name != context.packageName) throw IOException("the download is not this app: $name")
++        file
++    }
++
++    /** Opens Android's installer. It asks the user, and refuses an APK signed with another key. */
++    fun install(context: Context, apk: File) {
++        val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
++            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apk)
++        } else {
++            Uri.fromFile(apk)
++        }
++        context.startActivity(Intent(Intent.ACTION_VIEW)
++            .setDataAndType(uri, "application/vnd.android.package-archive")
++            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
++    }
++
+     private fun assetPairs(assets: JSONArray?): List<Pair<String, String>> {
+         if (assets == null) return emptyList()
+         val pairs = ArrayList<Pair<String, String>>(assets.length())
 diff --git a/app/src/main/res/layout-land/fragment_settings.xml b/app/src/main/res/layout-land/fragment_settings.xml
 index 4422252..ca6e587 100644
 --- a/app/src/main/res/layout-land/fragment_settings.xml
@@ -3375,7 +3727,7 @@ index 94b3765..567c84b 100644
 +    <bool name="settings_rail_always_open">false</bool>
  </resources>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index 6b2af96..c5b64a3 100644
+index 6b2af96..3f6a1c3 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
 @@ -9,7 +9,7 @@
@@ -3458,7 +3810,7 @@ index 6b2af96..c5b64a3 100644
      <string name="pref_enable_car_launcher_summary">Open the app from the Home button.</string>
      <string name="pref_enable_car_launcher_help">Registers Open Headunit as a Home screen app, so it opens when the car or headunit Home button is pressed.</string>
      <string name="pref_set_default_launcher_title">Default Home App</string>
-@@ -1067,15 +1075,20 @@
+@@ -1067,15 +1075,23 @@
      <string name="attach_hw_dsp_equalizer">Hardware DSP Equalizer Trigger</string>
      <string name="attach_hw_dsp_equalizer_description">Attaches a dummy Equalizer effect to the audio session to force hardware DSP routing on specific headunits. Keep disabled if using ViPER4Android / ViperFX or if sound is muffled on older Android versions.</string>
      <string name="attach_hw_dsp_equalizer_summary">Attach a dummy Equalizer to force hardware DSP routing on some units.</string>
@@ -3474,6 +3826,9 @@ index 6b2af96..c5b64a3 100644
 +    <string name="head_unit_microphone_off_info">The head unit microphone is off, so nothing below applies. Android Auto is told this device cannot record and is a motorcycle, which is what makes the phone record for itself. On Android 10 and older the phone forgets that between sessions and may stop connecting. With the wireless dongle, keep this on: the phone then does not record for itself.</string>
      <string name="microphone_settings_description">Configure microphone input and audio processing.</string>
      <string name="mic_wire_format_info">Android Auto always receives the microphone at 16000 Hz, 16-bit, mono. It rejects anything else, so these settings change what the hardware does, not what the phone is sent.</string>
++    <string name="mic_boost">Microphone boost</string>
++    <string name="mic_boost_off">Off</string>
++    <string name="mic_boost_times">%1$d times louder</string>
 +    <string name="mic_last_recording">Last recording</string>
 +    <string name="mic_last_recording_none">Nothing recorded yet</string>
 +    <string name="mic_last_recording_failed">Could not start (%1$d)</string>
@@ -3482,7 +3837,17 @@ index 6b2af96..c5b64a3 100644
      <string name="mic_input_source">Microphone Input Source</string>
      <string name="mic_input_source_description">Choose the audio source for the microphone.</string>
      <string name="mic_input_source_help">Chooses the Android audio source that the app records from. Default lets the system decide. Built-in Microphone records raw sound. Voice Recognition and Voice Communication add the system\'s own noise and echo filters. Bluetooth Headset records through a Bluetooth headset. Change it if the phone cannot hear you. If Android Auto is connected, saving a change stops the session.</string>
-@@ -1774,10 +1787,13 @@
+@@ -1149,6 +1165,9 @@
+     <string name="open_play_store">Open Play Store</string>
+     <string name="open_github_releases">Open GitHub Releases</string>
+     <string name="download_apk">Download APK</string>
++    <string name="update_install">Download and install</string>
++    <string name="update_downloading">Downloading… %1$d%%</string>
++    <string name="update_install_failed">The update could not be downloaded or opened. Try again, or download it with the browser.</string>
+     <string name="about_title">About Open Headunit</string>
+     <string name="about_carplay_credit" translatable="false">CarPlay support is based on LIVI by Lasse Heitgres (https://github.com/f-io/LIVI)</string>
+     <string name="copyright">© 2025-%d André Rinas</string>
+@@ -1774,10 +1793,13 @@
      <string name="hotspot_qr_description">Wireless Helper Configuration QR Code</string>
      <string name="scan_with_wireless_helper">Scan this QR Code using the QR Scanner in Wireless Helper on your phone.</string>
      <string name="share_hotspot_qr_error">Could not retrieve active Wi-Fi hotspot credentials. Please ensure your hotspot is turned on and Location is enabled.</string>
@@ -3499,7 +3864,7 @@ index 6b2af96..c5b64a3 100644
      <string name="carplay_native_header">Native CarPlay (experimental)</string>
      <string name="carplay_native_title">Native CarPlay over USB</string>
      <string name="carplay_native_description">Experimental. iOS 17 and your own Apple identity. Takes the VPN slot.</string>
-@@ -1807,7 +1823,7 @@
+@@ -1807,7 +1829,7 @@
      <string name="carplay_native_wireless_connected">Wireless: connected</string>
      <string name="carplay_native_wireless_bt_mac_hint">Wireless: Bluetooth MAC hidden by Android — set Bluetooth Address under Wireless Connection</string>
      <string name="category_carplay">Apple CarPlay</string>
@@ -3508,7 +3873,7 @@ index 6b2af96..c5b64a3 100644
      <string name="projection_platform_help">Choose whether you use Android Auto, Apple CarPlay, or both. Settings and background listeners for the unused platform are hidden.</string>
      <string name="projection_platform_android_auto">Android Auto</string>
      <string name="projection_platform_carplay">Apple CarPlay</string>
-@@ -2058,6 +2074,10 @@
+@@ -2058,6 +2080,10 @@
      <string name="home_subtitle_wifi">Over WiFi</string>
      <string name="home_subtitle_self">Runs Android Auto on the radio itself</string>
      <string name="home_action_back_to_android_auto">Back to Android Auto</string>
@@ -3935,7 +4300,7 @@ index d92f773..f1c0508 100644
      fun `two keyframe asks 400 ms apart give one request`() {
          val run = started()
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManagerTest.kt b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManagerTest.kt
-index cf9fce5..e66566f 100644
+index cf9fce5..1668118 100644
 --- a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManagerTest.kt
 +++ b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManagerTest.kt
 @@ -4,6 +4,7 @@ import com.andrerinas.openheadunit.aap.protocol.Channel
@@ -3960,18 +4325,19 @@ index cf9fce5..e66566f 100644
          override fun disconnect() { disconnects++; connected = false; incoming.offer(closeMarker) }
          override fun sendBlocking(buf: ByteArray, length: Int, timeout: Int): Int {
              written.add(buf.copyOf(length))
-@@ -92,6 +94,10 @@ class CarPlayBoxManagerTest {
+@@ -92,6 +94,11 @@ class CarPlayBoxManagerTest {
      private var savedLogger: AppLog.Logger? = null
      @Volatile private var now = 1_000L
      private var aaLive = false
 +    private var offersAndroidAuto = false
 +    private var pickedName = ""
 +    private var ownMic = true
++    private var rightHandDrive = false
 +    private var tick = 3_600_000L
      private lateinit var video: FakeVideo
      private lateinit var audio: FakeAudio
      private lateinit var mic: FakeMic
-@@ -114,13 +120,16 @@ class CarPlayBoxManagerTest {
+@@ -114,13 +121,16 @@ class CarPlayBoxManagerTest {
          video = FakeVideo()
          audio = FakeAudio()
          mic = FakeMic()
@@ -3987,13 +4353,13 @@ index cf9fce5..e66566f 100644
 +        scope, video, audio, mic,
 +        aaSessionLive = { aaLive }, displaySize = { 1025 to 601 }, densityDpi = { 240 },
 +        clock = { now }, tickMs = tick, androidAuto = { offersAndroidAuto }, pickedBtName = { pickedName },
-+        useOwnMic = { ownMic },
++        useOwnMic = { ownMic }, rightHandDrive = { rightHandDrive },
 +    )
 +
      @After
      fun tearDown() {
          manager.stop("test over")
-@@ -210,6 +219,39 @@ class CarPlayBoxManagerTest {
+@@ -210,6 +220,39 @@ class CarPlayBoxManagerTest {
          waitFor("mic off") { !mic.running }
      }
  
@@ -4033,7 +4399,7 @@ index cf9fce5..e66566f 100644
      @Test
      fun `a decoder keyframe callback writes one command 12 and two within a second write one`() {
          val box = begin()
-@@ -457,4 +499,127 @@ class CarPlayBoxManagerTest {
+@@ -457,4 +500,142 @@ class CarPlayBoxManagerTest {
          manager.stop("service ending")
          assertFalse(CarPlayBoxPolicy.phoneLeftPlugged(true, manager.state.value))
      }
@@ -4049,6 +4415,21 @@ index cf9fce5..e66566f 100644
 +        waitFor("echo") { logs.any { it.contains("open echoed") } }
 +        assertTrue(fileWrites(box).none { it.contains("android_work_mode") })
 +        assertTrue(box.commands().none { it >= 1000 })
++    }
++
++    @Test
++    fun `the box is told which side the driver sits on`() {
++        offersAndroidAuto = true
++        for (right in listOf(false, true)) {
++            rightHandDrive = right
++            manager = newManager()
++            val box = begin()
++            val side = if (right) 1 else 0
++            assertTrue(String(box.written[2], 16, box.written[2].size - 16, Charsets.UTF_8).contains("\"drivePosition\":$side,"))
++            val file = box.written.single { String(it, Charsets.ISO_8859_1).contains("/tmp/hand_drive_mode") }
++            assertEquals(side, ByteBuffer.wrap(file).order(ByteOrder.LITTLE_ENDIAN).getInt(file.size - 4))
++            manager.stop("next side")
++        }
 +    }
 +
 +    @Test
@@ -4215,6 +4596,39 @@ index 0000000..114e169
 +    @Test fun `short payloads do not throw`() {
 +        for (type in 0..0xCC) step(type)
 +    }
++}
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/decoder/audio/MicBoostTest.kt b/app/src/test/java/com/andrerinas/openheadunit/decoder/audio/MicBoostTest.kt
+new file mode 100644
+index 0000000..fe28e50
+--- /dev/null
++++ b/app/src/test/java/com/andrerinas/openheadunit/decoder/audio/MicBoostTest.kt
+@@ -0,0 +1,27 @@
++package com.andrerinas.openheadunit.decoder.audio
++
++import org.junit.Assert.assertEquals
++import org.junit.Test
++import java.nio.ByteBuffer
++import java.nio.ByteOrder
++
++class MicBoostTest {
++
++    private fun boosted(times: Int, vararg samples: Int): List<Int> {
++        val buf = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
++        samples.forEach { buf.putShort(it.toShort()) }
++        MicRecorder.boostPcm16(buf.array(), buf.capacity(), times)
++        return samples.indices.map { buf.getShort(it * 2).toInt() }
++    }
++
++    @Test
++    fun `quiet samples get louder and keep their sign`() =
++        assertEquals(listOf(4000, -4000, 0, 4, -4), boosted(4, 1000, -1000, 0, 1, -1))
++
++    @Test
++    fun `loud samples stop at the limit and do not wrap around`() =
++        assertEquals(listOf(32767, -32768), boosted(8, 20000, -20000))
++
++    @Test
++    fun `one leaves the sound alone`() = assertEquals(listOf(1234, -32768), boosted(1, 1234, -32768))
 +}
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/main/FavoriteAppsPolicyTest.kt b/app/src/test/java/com/andrerinas/openheadunit/main/FavoriteAppsPolicyTest.kt
 index 1337452..b53c3c5 100644
@@ -4591,6 +5005,26 @@ index 54d2425..ef73971 100644
              "show-home-widgets" to false,
              "home-surface-opacity-percent" to 75,
              "show-home-clock" to true,
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/utils/UpdateLinkPolicyTest.kt b/app/src/test/java/com/andrerinas/openheadunit/utils/UpdateLinkPolicyTest.kt
+index 0472e86..fb9b24c 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/utils/UpdateLinkPolicyTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/utils/UpdateLinkPolicyTest.kt
+@@ -106,4 +106,15 @@ class UpdateLinkPolicyTest {
+         assertNull(UpdateLinkPolicy.newestInstallable(listOf(release("v.4.0.1"), release("2.1.0-artefacts"))))
+         assertNull(UpdateLinkPolicy.newestInstallable(listOf(release("nightly", "app.apk"))))
+     }
++
++    @Test
++    fun aNewerTestBuildIsFoundByItsTag() {
++        val current = AppVersion.parse("4.2.3-ccpa17")!!
++        val newest = UpdateLinkPolicy.newestInstallable(
++            listOf(9, 18, 17).map { release("v4.2.3-ccpa$it", "open-headunit-ccpa.apk") }
++        )!!
++        assertEquals("4.2.3-ccpa18", newest.versionName)
++        assertTrue(newest.version > current)
++        assertTrue(AppVersion.parse("4.2.4-ccpa1")!! > newest.version)
++    }
+ }
 diff --git a/contract/src/main/java/com/andrerinas/openheadunit/contract/HeadUnitIntent.kt b/contract/src/main/java/com/andrerinas/openheadunit/contract/HeadUnitIntent.kt
 index 3c96c3b..d88e627 100644
 --- a/contract/src/main/java/com/andrerinas/openheadunit/contract/HeadUnitIntent.kt

@@ -19,7 +19,11 @@ If the phone does not connect, the waiting screen lists each step the dongle rep
 
 On the home screen, one quick swipe down opens the notifications. As the home app, its side bar holds up to three of your own apps: tap **Add app**, and press and hold one to change or remove it.
 
-Keep **Head unit microphone** on in Settings > Sound > Microphone Settings: with the dongle, Android Auto does not appear to use the phone's own microphone. If the assistant does not hear you, **Last recording** on that page shows how loud the unit's microphone heard you and for how long. A few percent means it barely hears you; try **Microphone Input Source** on Default, and speak close to the unit's microphone.
+Keep **Head unit microphone** on in Settings > Sound > Microphone Settings: with the dongle, Android Auto does not appear to use the phone's own microphone. If the assistant does not hear you, **Last recording** on that page shows how loud the unit's microphone heard you and for how long. A few percent means it barely hears you; set **Microphone boost** to 4 times and **Microphone Input Source** to Default.
+
+If you drive on the right-hand side of the car, turn on **Right-hand drive** in Settings, then replug the dongle.
+
+**Check for updates** in Settings downloads the newest build from this page and opens Android's installer.
 
 If the phone is quieter than the radio, raise **Media** in Settings > Sound > **Loudness of phone sound**.
 
