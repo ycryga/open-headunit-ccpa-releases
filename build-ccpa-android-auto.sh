@@ -42,7 +42,7 @@ find "$PWD/app/build/outputs/apk/github/release" -name '*.apk'
 exit 0
 __PATCH__
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 68a31d6..ac44dd1 100644
+index 68a31d6..44a8733 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -93,11 +93,11 @@ android {
@@ -55,8 +55,8 @@ index 68a31d6..ac44dd1 100644
          targetSdk = 36
 -        versionCode = 134
 -        versionName = "4.2.3"
-+        versionCode = 144
-+        versionName = "4.2.3-ccpa11"
++        versionCode = 145
++        versionName = "4.2.3-ccpa12"
          setProperty("archivesBaseName", "${applicationId}_${versionName}")
          testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
          multiDexEnabled = true
@@ -130,7 +130,7 @@ index 86e3635..8e4ea1d 100644
          startedActivityCount++
          if (startedActivityCount == 1) {
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
-index 1fd5a00..84ace4c 100644
+index 1fd5a00..4089e7b 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
 @@ -117,6 +117,7 @@ import com.andrerinas.openheadunit.location.GpsLocationService
@@ -141,7 +141,7 @@ index 1fd5a00..84ace4c 100644
  import kotlinx.coroutines.*
  import kotlinx.coroutines.flow.MutableStateFlow
  import kotlinx.coroutines.flow.combine
-@@ -250,6 +251,8 @@ class AapService : Service() {
+@@ -250,9 +251,12 @@ class AapService : Service() {
                      preset = com.andrerinas.openheadunit.utils.CarPlayScreenSize.preset(this@AapService, app.settings),
                  )
              },
@@ -150,7 +150,11 @@ index 1fd5a00..84ace4c 100644
          ).also {
              watchCarModeSource(it.state)
              watchCarPlayBoxRaises(it)
-@@ -265,12 +268,26 @@ class AapService : Service() {
++            serviceScope.launch { it.state.collect { phase -> boxHomeStatus.value = CarPlayBoxPolicy.homeStatus(phase) } }
+             commManager.boxKeys = it
+         }
+     }
+@@ -265,12 +269,26 @@ class AapService : Service() {
              box.screenRaises.collect { raises ->
                  if (raises != raisedAt) {
                      raisedAt = raises
@@ -178,7 +182,16 @@ index 1fd5a00..84ace4c 100644
      /** Brings the box screen up the way the AA raise does: directly, over other apps, or by notification. */
      fun raiseCarPlayBox() = raiseCarPlayScreen(CarPlayBoxActivity.intent(this), "CarPlay box")
  
-@@ -5007,6 +5024,7 @@ class AapService : Service() {
+@@ -3962,6 +3980,8 @@ class AapService : Service() {
+         if (carPlayBoxLazy.isInitialized()) {
+             carPlayBoxLazy.value.stop("service ending")
+             if (commManager.boxKeys === carPlayBoxLazy.value) commManager.boxKeys = null
++            // The collector dies with this service, so it may never see the stop.
++            boxHomeStatus.value = CarPlayBoxPolicy.HomeStatus.NONE
+         }
+         if (carPlayNativeLazy.isInitialized()) carPlayNativeLazy.value?.stop("service ending")
+         if (carPlayWirelessLazy.isInitialized()) carPlayWirelessLazy.value?.stopAll()
+@@ -5007,6 +5027,7 @@ class AapService : Service() {
      // -------------------------------------------------------------------------
  
      companion object {
@@ -186,6 +199,16 @@ index 1fd5a00..84ace4c 100644
          private const val CAR_MODE_OWNER_PREFS = "car_mode_owner"
          private const val CAR_MODE_HELD_KEY = "car-mode-held"
  
+@@ -5054,6 +5075,9 @@ class AapService : Service() {
+          */
+         val scanningState = MutableStateFlow(false)
+ 
++        /** Whether the CarPlay box looks for the phone or has it, for the home screen's card. */
++        val boxHomeStatus = MutableStateFlow(CarPlayBoxPolicy.HomeStatus.NONE)
++
+         private const val BOOT_START_NOTIFICATION_ID = 42
+         private const val BOOT_LAUNCH_SOURCE = "Boot auto-start"
+         private const val BOOT_LOOP_NOTIFICATION_ID = 43
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/app/ProjectionRaiseGate.kt b/app/src/main/java/com/andrerinas/openheadunit/app/ProjectionRaiseGate.kt
 index 4f2441c..0889f03 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/app/ProjectionRaiseGate.kt
@@ -809,7 +832,7 @@ index 0000000..ae9e25e
 +        picked.takeIf { isSafe(it) && reported != it && !reported.startsWith("$it-") }
 +}
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxPolicy.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxPolicy.kt
-index 87fb16e..a59a89d 100644
+index 87fb16e..9c671f6 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxPolicy.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxPolicy.kt
 @@ -1,6 +1,7 @@
@@ -820,7 +843,7 @@ index 87fb16e..a59a89d 100644
  import java.util.Locale
  
  /** Which USB devices are a CarPlay box, and whether an attach may open one. */
-@@ -94,6 +95,13 @@ object CarPlayBoxPolicy {
+@@ -94,6 +95,22 @@ object CarPlayBoxPolicy {
          !userRequested &&
              (handedOff == deviceName || (userExitAgeMs != null && userExitAgeMs <= REATTACH_AFTER_EXIT_MS))
  
@@ -830,6 +853,15 @@ index 87fb16e..a59a89d 100644
 +     */
 +    fun exitAction(chosen: Settings.ExitAction): Settings.ExitAction =
 +        if (chosen == Settings.ExitAction.DISCONNECT) Settings.ExitAction.APP_HOME else chosen
++
++    /** What the home screen says about the box: nothing, that it looks for the phone, or that the phone is on. */
++    enum class HomeStatus { NONE, WAITING, CONNECTED }
++
++    fun homeStatus(phase: CarPlayBoxLinkSession.Phase): HomeStatus = when (phase) {
++        is CarPlayBoxLinkSession.Phase.Linked -> if (phase.phoneConnected) HomeStatus.CONNECTED else HomeStatus.WAITING
++        CarPlayBoxLinkSession.Phase.Opening -> HomeStatus.WAITING
++        else -> HomeStatus.NONE
++    }
 +
      enum class RowTap { RaiseScreen, Start, SettingOff }
  
@@ -1143,6 +1175,32 @@ index 554777e..d2cdac0 100644
          /** The box the attach screen handed to a stopped service, until its session starts. */
          @Volatile var backgroundBox: String? = null
  
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/HomeFragment.kt b/app/src/main/java/com/andrerinas/openheadunit/main/HomeFragment.kt
+index adf35f3..1af8a6f 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/main/HomeFragment.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/main/HomeFragment.kt
+@@ -306,6 +306,11 @@ class HomeFragment : Fragment() {
+                 AapService.scanningState.collect { renderHome() }
+             }
+         }
++        viewLifecycleOwner.lifecycleScope.launch {
++            repeatOnLifecycle(Lifecycle.State.STARTED) {
++                AapService.boxHomeStatus.collect { renderHome() }
++            }
++        }
+ 
+         // The card and the tiles tell the bring-up now, so they follow the tracker the pill reads.
+         viewLifecycleOwner.lifecycleScope.launch {
+@@ -562,7 +567,8 @@ class HomeFragment : Fragment() {
+         HomeUiHelper.applyBar(ctx, root, appSettings, barConnections, palette, decision.tiles)
+         HomeUiHelper.applyPrimaryCard(
+             ctx, root, appSettings, decision, usbPhone?.let { phoneName(it) }, reconnectSecondsLeft, palette,
+-            networkLine = ConnectionStageTracker.network.value?.let { networkText(it) }
++            networkLine = ConnectionStageTracker.network.value?.let { networkText(it) },
++            box = AapService.boxHomeStatus.value
+         )
+         HomeUiHelper.fitDriverBar(root, appSettings.homeButtonScalePercent)
+         val waiting = homeWifiStatus?.isWaitingForHotspot == true
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/HomeShadeSwipe.kt b/app/src/main/java/com/andrerinas/openheadunit/main/HomeShadeSwipe.kt
 new file mode 100644
 index 0000000..9c4e603
@@ -1263,20 +1321,65 @@ index 1c8490f..a902c49 100644
      override fun dispatchKeyEvent(event: KeyEvent): Boolean {
          AppLog.i("dispatchKeyEvent: keyCode=%d, action=%d", event.keyCode, event.action)
  
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/SettingsActivity.kt b/app/src/main/java/com/andrerinas/openheadunit/main/SettingsActivity.kt
+index 3899b1b..3feae17 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/main/SettingsActivity.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/main/SettingsActivity.kt
+@@ -127,7 +127,10 @@ class SettingsActivity : BaseActivity() {
+         requestedOrientation = appSettings.screenOrientation.androidOrientation
+ 
+         // A fresh open starts at the top; only a recreate carries the list position over.
+-        if (savedInstanceState == null) SettingsFragment.carriedScroll = null
++        if (savedInstanceState == null) {
++            SettingsFragment.carriedScroll = null
++            SettingsFragment.carriedPage = null
++        }
+ 
+         setContentView(R.layout.activity_settings)
+ 
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt b/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt
-index f95df78..e4574d4 100644
+index f95df78..3e16ad6 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt
-@@ -153,7 +153,7 @@ class SettingsFragment : Fragment() {
+@@ -78,6 +78,7 @@ import com.andrerinas.openheadunit.main.settings.requestScreenOffGrant
+ import com.andrerinas.openheadunit.main.settings.SettingsCategory
+ import com.andrerinas.openheadunit.main.settings.SettingsFilterPolicy
+ import com.andrerinas.openheadunit.main.settings.SettingsHeaderController
++import com.andrerinas.openheadunit.main.settings.SettingsPagePolicy
+ import com.andrerinas.openheadunit.main.settings.SettingsLayoutPolicy
+ import com.andrerinas.openheadunit.utils.AppLog
+ import com.andrerinas.openheadunit.utils.ScreenPower
+@@ -144,6 +145,8 @@ class SettingsFragment : Fragment() {
+ 
+     // Search state; the tab state is saved at once in settings.isAdvancedSettingsActive.
+     private var searchQuery: String = ""
++    /** The page on show while nothing is searched; null for the first one. */
++    private var pageId: String? = null
+     // The complete, unfiltered list built by updateSettingsList(); rendering filters this.
+     private var fullSettingsList: List<SettingItem> = emptyList()
+ 
+@@ -152,9 +155,8 @@ class SettingsFragment : Fragment() {
+     private val basicSettingIds = setOf(
          // General
          "autoOptimize", "projectionPlatform", "connectionMode", "appLanguage", "listenForUsbDevices", "autoRequestUsbPermission", "usbWirelessDongle",
-         // Apple CarPlay
+-        // Apple CarPlay
 -        "carPlayBoxEnabled", "carPlayNativeEnabled", "carPlayNativeStatus", "carPlayIdentityImport", "carPlayBluetoothAddress",
-+        "carPlayBoxEnabled", "carPlayBoxBtName", "carPlayNativeEnabled", "carPlayNativeStatus", "carPlayIdentityImport", "carPlayBluetoothAddress",
-         "carPlayWirelessLink", "carPlayNetworkSsid", "carPlayNetworkPassword",
+-        "carPlayWirelessLink", "carPlayNetworkSsid", "carPlayNetworkPassword",
++        // The dongle. Native CarPlay needs a certificate and a key, so it is left to Advanced.
++        "carPlayBoxEnabled", "carPlayBoxBtName",
          // Wireless (shown in Basic only when WiFi is among the selected connection modes).
          // The hotspot entries come along with the transport choice: they only render once Hotspot
-@@ -251,6 +251,7 @@ class SettingsFragment : Fragment() {
+         // is picked, and on a device that will not let an app read its hotspot configuration the
+@@ -197,7 +199,7 @@ class SettingsFragment : Fragment() {
+         // Audio
+         "enableAudioSink", "audioStreamSettings", "audioMatchingMode", "audioMatchingModeHint", "useAAudioOutput", "micSettings", "audioVolumeOffsets",
+         // Info
+-        "version", "about", "support"
++        "version", "about", "support", "resetSettings"
+     )
+ 
+     // Local state to hold changes before saving
+@@ -251,6 +253,7 @@ class SettingsFragment : Fragment() {
      private var pendingAllowExternalConfiguration by pending::allowExternalConfiguration
      private var pendingKeepDummyVpnDuringSession by pending::keepDummyVpnDuringSession
      private var pendingCarPlayBoxEnabled by pending::carPlayBoxEnabled
@@ -1284,7 +1387,25 @@ index f95df78..e4574d4 100644
      private var pendingCarPlayNativeEnabled by pending::carPlayNativeEnabled
      private var pendingCarPlayWirelessLink by pending::carPlayWirelessLink
      private var pendingCarPlayNetworkSsid by pending::carPlayNetworkSsid
-@@ -820,6 +821,7 @@ class SettingsFragment : Fragment() {
+@@ -474,6 +477,8 @@ class SettingsFragment : Fragment() {
+         // jumped back to the first group.
+         restoredScroll = savedInstanceState?.getParcelable("recycler_scroll") ?: carriedScroll
+         carriedScroll = null
++        pageId = savedInstanceState?.getString("settings_page") ?: carriedPage ?: pageId
++        carriedPage = null
+ 
+         setupHeader(view)
+ 
+@@ -510,6 +515,8 @@ class SettingsFragment : Fragment() {
+             outState.putParcelable("recycler_scroll", it)
+             carriedScroll = it
+         }
++        outState.putString("settings_page", pageId)
++        carriedPage = pageId
+     }
+ 
+     private var lastScroll: android.os.Parcelable? = null
+@@ -820,6 +827,7 @@ class SettingsFragment : Fragment() {
          pendingAllowExternalConfiguration?.let { if (it != settings.allowExternalConfiguration) settings.allowExternalConfiguration = it }
          pendingKeepDummyVpnDuringSession?.let { if (it != settings.keepDummyVpnDuringSession) settings.keepDummyVpnDuringSession = it }
          pendingCarPlayBoxEnabled?.let { if (it != settings.carPlayBoxEnabled) settings.carPlayBoxEnabled = it }
@@ -1292,7 +1413,7 @@ index f95df78..e4574d4 100644
          if (pending.saveCarPlayNativeTo(settings)) restartCarPlayWireless()
  
          val wirelessConfigBefore = wirelessRearmConfig()
-@@ -1223,6 +1225,31 @@ class SettingsFragment : Fragment() {
+@@ -1223,6 +1231,31 @@ class SettingsFragment : Fragment() {
              }
          ))
  
@@ -1324,6 +1445,97 @@ index f95df78..e4574d4 100644
          items.add(SettingItem.SubHeader("carPlayNative", R.string.carplay_native_header))
          val nativeUnavailable = carPlayNativeUnavailable()
          items.add(SettingItem.ToggleSettingEntry(
+@@ -3104,22 +3137,7 @@ class SettingsFragment : Fragment() {
+             stableId = "resetSettings",
+             nameResId = R.string.reset_settings,
+             value = getString(R.string.reset_settings_description),
+-            onClick = {
+-                MaterialAlertDialogBuilder(requireContext(), R.style.DarkAlertDialog)
+-                    .setTitle(R.string.reset_settings)
+-                    .setMessage(R.string.reset_settings_confirm)
+-                    .setPositiveButton(R.string.reset) { _, _ ->
+-                        settings.reset()
+-
+-                        // Proper App Restart
+-                        val intent = requireActivity().packageManager.getLaunchIntentForPackage(requireActivity().packageName)
+-                        intent?.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+-                        requireActivity().startActivity(intent)
+-                        requireActivity().finish()
+-                    }
+-                    .setNegativeButton(R.string.cancel, null)
+-                    .show()
+-            }
++            onClick = { startResetSettings() }
+         ))
+ 
+         // --- Debug Settings ---
+@@ -3510,15 +3528,6 @@ class SettingsFragment : Fragment() {
+             }
+         ))
+ 
+-        // Add a dedicated Save button at the bottom if there are changes
+-        if (hasChanges) {
+-            items.add(SettingItem.ActionButton(
+-                stableId = "bottomSaveButton",
+-                textResId = if (requiresRestart) R.string.save_and_restart else R.string.save,
+-                onClick = { saveSettings() }
+-            ))
+-        }
+-
+         fullSettingsList = items
+         renderSettings(scrollState)
+     }
+@@ -3529,7 +3538,17 @@ class SettingsFragment : Fragment() {
+             advanced = settings.isAdvancedSettingsActive,
+             railCollapsed = settings.settingsRailCollapsed,
+             onBack = { handleBackPress() },
+-            onReset = { startResetSettings() },
++            onDiscard = {
++                reloadPendingStateFromSettings()
++                pendingEsp32RelayEnabled = null
++                checkChanges()
++                updateSettingsList()
++            },
++            onPagePicked = { page ->
++                pageId = page
++                renderSettings()
++                settingsRecyclerView.scrollToPosition(0)
++            },
+             onSave = { saveSettings() },
+             // The tier is a view choice and saves at once, so it never counts as an unsaved change.
+             onTierChanged = { advanced ->
+@@ -3581,12 +3600,18 @@ class SettingsFragment : Fragment() {
+             textResId = R.string.settings_search_no_results,
+             text = getString(R.string.settings_search_no_results, searchQuery.trim())
+         )
+-        val visible = SettingsFilterPolicy.withNoResultsNote(filterSettings(fullSettingsList), searchQuery, noResults)
++        val pages = SettingsPagePolicy.pages(filterSettings(fullSettingsList))
++        val page = if (searchQuery.isBlank()) SettingsPagePolicy.shown(pages, pageId) else null
++        val visible = if (page != null) pages.getValue(page) else
++            SettingsFilterPolicy.withNoResultsNote(SettingsPagePolicy.allPages(pages), searchQuery, noResults)
+         settingsAdapter.submitList(visible) {
+             val state = restoredScroll ?: scrollState
+             restoredScroll = null
+             state?.let { settingsRecyclerView.layoutManager?.onRestoreInstanceState(it) }
+-            header?.submitCategories(categoriesOf(visible))
++            header?.submitCategories(
++                if (page != null) pages.keys.map { SettingsCategory(it.id, it.titleResId, 0) } else categoriesOf(visible),
++                page?.id
++            )
+         }
+     }
+ 
+@@ -5964,6 +5989,10 @@ class SettingsFragment : Fragment() {
+         @JvmStatic
+         var carriedScroll: android.os.Parcelable? = null
+ 
++        /** The page on show, carried the same way and cleared in the same place. */
++        @JvmStatic
++        var carriedPage: String? = null
++
+         /**
+          * The external-Bluetooth probe runs here rather than on the fragment's scope, and its
+          * verdict lives here rather than on the instance.
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/SettingsPendingCopy.kt b/app/src/main/java/com/andrerinas/openheadunit/main/SettingsPendingCopy.kt
 index 5558eef..c30205b 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/main/SettingsPendingCopy.kt
@@ -1352,6 +1564,293 @@ index 5558eef..c30205b 100644
          carPlayNativeEnabled != settings.carPlayNativeEnabled ||
          carPlayWirelessLink != settings.carPlayWirelessLink ||
          carPlayNetworkSsid != settings.carPlayNetworkSsid ||
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/settings/SettingsCategoryAdapter.kt b/app/src/main/java/com/andrerinas/openheadunit/main/settings/SettingsCategoryAdapter.kt
+index 750e490..ed0f2c6 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/main/settings/SettingsCategoryAdapter.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/main/settings/SettingsCategoryAdapter.kt
+@@ -24,19 +24,15 @@ data class SettingsCategory(
+ /** The Material Symbols Rounded icon of each settings section, filled and outline-only. */
+ object SettingsCategoryIcons {
+     private val icons: Map<String, Pair<Int, Int>> = mapOf(
+-        "general" to (R.drawable.ic_sym_tune to R.drawable.ic_sym_tune_fill),
+-        "wirelessConnection" to (R.drawable.ic_sym_wifi to R.drawable.ic_sym_wifi_fill),
+-        "automation" to (R.drawable.ic_sym_bolt to R.drawable.ic_sym_bolt_fill),
+-        "moreFeatures" to (R.drawable.ic_sym_extension to R.drawable.ic_sym_extension_fill),
+-        "navigation" to (R.drawable.ic_sym_navigation to R.drawable.ic_sym_navigation_fill),
+-        "graphic" to (R.drawable.ic_sym_display_settings to R.drawable.ic_sym_display_settings_fill),
+-        "theming" to (R.drawable.ic_sym_palette to R.drawable.ic_sym_palette_fill),
+-        "video" to (R.drawable.ic_sym_videocam to R.drawable.ic_sym_videocam_fill),
+-        "input" to (R.drawable.ic_sym_keyboard to R.drawable.ic_sym_keyboard_fill),
+-        "audio" to (R.drawable.ic_sym_volume_up to R.drawable.ic_sym_volume_up_fill),
+-        "backup" to (R.drawable.ic_sym_settings_backup_restore to R.drawable.ic_sym_settings_backup_restore_fill),
+-        "debug" to (R.drawable.ic_sym_bug_report to R.drawable.ic_sym_bug_report_fill),
+-        "info" to (R.drawable.ic_sym_info to R.drawable.ic_sym_info_fill)
++        SettingsPagePolicy.Page.PHONE.id to (R.drawable.ic_sym_devices to R.drawable.ic_sym_devices_fill),
++        SettingsPagePolicy.Page.CONNECTION.id to (R.drawable.ic_sym_wifi to R.drawable.ic_sym_wifi_fill),
++        SettingsPagePolicy.Page.NATIVE_CARPLAY.id to (R.drawable.ic_sym_extension to R.drawable.ic_sym_extension_fill),
++        SettingsPagePolicy.Page.SCREEN.id to (R.drawable.ic_sym_display_settings to R.drawable.ic_sym_display_settings_fill),
++        SettingsPagePolicy.Page.AUDIO.id to (R.drawable.ic_sym_volume_up to R.drawable.ic_sym_volume_up_fill),
++        SettingsPagePolicy.Page.CONTROLS.id to (R.drawable.ic_sym_keyboard to R.drawable.ic_sym_keyboard_fill),
++        SettingsPagePolicy.Page.LOOK.id to (R.drawable.ic_sym_palette to R.drawable.ic_sym_palette_fill),
++        SettingsPagePolicy.Page.BEHAVIOUR.id to (R.drawable.ic_sym_bolt to R.drawable.ic_sym_bolt_fill),
++        SettingsPagePolicy.Page.SYSTEM.id to (R.drawable.ic_sym_info to R.drawable.ic_sym_info_fill),
+     )
+ 
+     @DrawableRes
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/settings/SettingsHeaderController.kt b/app/src/main/java/com/andrerinas/openheadunit/main/settings/SettingsHeaderController.kt
+index 222e380..1827ce8 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/main/settings/SettingsHeaderController.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/main/settings/SettingsHeaderController.kt
+@@ -11,6 +11,7 @@ import android.view.inputmethod.EditorInfo
+ import android.view.inputmethod.InputMethodManager
+ import android.widget.EditText
+ import android.widget.ImageButton
++import android.widget.TextView
+ import androidx.appcompat.widget.TooltipCompat
+ import androidx.recyclerview.widget.LinearLayoutManager
+ import androidx.recyclerview.widget.RecyclerView
+@@ -31,8 +32,9 @@ class SettingsHeaderController(
+     advanced: Boolean,
+     railCollapsed: Boolean,
+     private val onBack: () -> Unit,
+-    private val onReset: () -> Unit,
++    private val onDiscard: () -> Unit,
+     private val onSave: () -> Unit,
++    private val onPagePicked: (pageId: String) -> Unit,
+     private val onTierChanged: (advanced: Boolean) -> Unit,
+     private val onQueryChanged: (query: String) -> Unit,
+     private val onRailCollapsedChanged: (collapsed: Boolean) -> Unit
+@@ -50,7 +52,9 @@ class SettingsHeaderController(
+     private val searchInput: EditText = root.findViewById(R.id.settingsSearch)
+     private val searchClear: View = root.findViewById(R.id.settingsSearchClear)
+     private val searchButton: View = root.findViewById(R.id.settingsSearchButton)
+-    private val resetButton: View = root.findViewById(R.id.settingsReset)
++    private val saveBar: View = root.findViewById(R.id.settingsSaveBar)
++    private val saveNote: TextView = root.findViewById(R.id.settingsSaveNote)
++    private val discardButton: MaterialButton = root.findViewById(R.id.settingsDiscard)
+     private val saveButton: MaterialButton = root.findViewById(R.id.settingsSave)
+     private val categoryList: RecyclerView = root.findViewById(R.id.settingsCategories)
+     private val contentList: RecyclerView = root.findViewById(R.id.settingsRecyclerView)
+@@ -61,11 +65,12 @@ class SettingsHeaderController(
+ 
+     private val res = context.resources
+     private val searchInline = res.getBoolean(R.bool.settings_search_inline)
+-    private val saveFullLabel = res.getBoolean(R.bool.settings_save_full_label)
+     private val tabCheckIcon = res.getBoolean(R.bool.settings_tab_check_icon)
+     private val showCategories = res.getBoolean(R.bool.settings_show_categories)
+     /** Below 560dp the names leave no room for the list, so the rail stays icons only. */
+     private val railFoldable = res.getBoolean(R.bool.settings_rail_foldable)
++    /** Wide panels keep the names: folding only cost them the row of the fold button. */
++    private val railAlwaysOpen = res.getBoolean(R.bool.settings_rail_always_open)
+     private val categoriesAsRail = res.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+     /** In landscape the search field shares the header row; in portrait it is a row of its own. */
+     private val searchInHeaderRow = searchBar.parent === header
+@@ -74,6 +79,7 @@ class SettingsHeaderController(
+     /** Set by a tap on a category so the scroll it starts does not move the highlight back. */
+     private var categoryPinned = false
+     private var headerPositions = IntArray(0)
++    private var paged = false
+ 
+     private val categoryAdapter = SettingsCategoryAdapter(categoriesAsRail) { jumpTo(it) }
+ 
+@@ -90,12 +96,10 @@ class SettingsHeaderController(
+ 
+     // --- State the fragment pushes in ---
+ 
++    /** The save bar is there only while there is something to save. */
+     fun setSaveState(enabled: Boolean, needsReconnect: Boolean) {
+-        saveButton.isEnabled = enabled
+-        val compact = needsReconnect && !saveFullLabel
+-        saveButton.text = context.getString(if (needsReconnect && !compact) R.string.save_and_restart else R.string.save)
+-        saveButton.icon = if (compact) SettingsDrawables.tinted(context, R.drawable.ic_sym_sync, palette.onPrimary) else null
+-        saveButton.contentDescription = context.getString(if (needsReconnect) R.string.save_and_restart else R.string.save)
++        saveBar.visibility = if (enabled) View.VISIBLE else View.GONE
++        saveNote.setText(if (needsReconnect) R.string.settings_unsaved_reconnect else R.string.unsaved_changes)
+     }
+ 
+     /** The search spans both tiers, so the tabs grey out while a query is typed. */
+@@ -118,10 +122,12 @@ class SettingsHeaderController(
+         searchInput.clearFocus()
+     }
+ 
+-    fun submitCategories(categories: List<SettingsCategory>) {
++    /** [pageId] is the one page the list shows, or null while a search lists them all. */
++    fun submitCategories(categories: List<SettingsCategory>, pageId: String?) {
++        paged = pageId != null
+         headerPositions = IntArray(categories.size) { categories[it].headerPosition }
+         categoryAdapter.submit(categories)
+-        syncActiveCategory()
++        if (pageId != null) categoryAdapter.setActive(pageId) else syncActiveCategory()
+     }
+ 
+     /** Back closes an opened search before it leaves the screen. Returns true if it did. */
+@@ -151,6 +157,9 @@ class SettingsHeaderController(
+             tab.cornerRadius = tabRadius
+         }
+         styleFilledButton(saveButton, palette)
++        saveBar.setBackgroundColor(palette.containerHigh)
++        saveNote.setTextColor(palette.onSurface)
++        discardButton.setTextColor(palette.primary)
+         saveButton.cornerRadius = res.getDimensionPixelSize(R.dimen.settings_header_control_height) / 2
+         val fieldRadius = res.getDimension(R.dimen.settings_header_control_height) / 2f
+         searchBar.background = SettingsDrawables.searchField(context, palette, fieldRadius)
+@@ -158,7 +167,7 @@ class SettingsHeaderController(
+ 
+     private fun wireControls() {
+         root.findViewById<View>(R.id.settingsBack).setOnClickListener { if (!handleBack()) onBack() }
+-        resetButton.setOnClickListener { onReset() }
++        discardButton.setOnClickListener { onDiscard() }
+         saveButton.setOnClickListener { onSave() }
+         searchButton.setOnClickListener { expandSearch() }
+         tabGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
+@@ -191,7 +200,7 @@ class SettingsHeaderController(
+ 
+     private fun setUpCategories() {
+         (rail ?: categoryList).visibility = if (showCategories) View.VISIBLE else View.GONE
+-        railToggle?.visibility = if (railFoldable) View.VISIBLE else View.GONE
++        railToggle?.visibility = if (railFoldable && !railAlwaysOpen) View.VISIBLE else View.GONE
+         railToggle?.setOnClickListener {
+             railCollapsed = !railCollapsed
+             applyRailFold()
+@@ -244,7 +253,6 @@ class SettingsHeaderController(
+             // Landscape: the opened field takes over the header row.
+             val keep = if (takeover) View.GONE else View.VISIBLE
+             tabGroup.visibility = keep
+-            resetButton.visibility = keep
+             title.visibility = if (takeover || !res.getBoolean(R.bool.settings_show_title)) View.GONE else View.VISIBLE
+         } else {
+             // Portrait: the field is its own row; tabs and chips step aside while it is open.
+@@ -268,6 +276,10 @@ class SettingsHeaderController(
+     // --- Categories ---
+ 
+     private fun jumpTo(category: SettingsCategory) {
++        if (paged) {
++            onPagePicked(category.id)
++            return
++        }
+         categoryPinned = true
+         categoryAdapter.setActive(category.id)
+         (contentList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(category.headerPosition, 0)
+@@ -276,7 +288,7 @@ class SettingsHeaderController(
+     private fun applyRailFold() {
+         val rail = rail ?: return
+         val toggle = railToggle ?: return
+-        val folded = railCollapsed || !railFoldable
++        val folded = !railAlwaysOpen && (railCollapsed || !railFoldable)
+         rail.layoutParams = rail.layoutParams.apply {
+             width = res.getDimensionPixelSize(
+                 if (folded) R.dimen.settings_rail_collapsed_width else R.dimen.settings_rail_width
+@@ -291,6 +303,7 @@ class SettingsHeaderController(
+     }
+ 
+     private fun syncActiveCategory() {
++        if (paged) return
+         val manager = contentList.layoutManager as? LinearLayoutManager ?: return
+         val first = manager.findFirstVisibleItemPosition()
+         if (first == RecyclerView.NO_POSITION) return
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/settings/SettingsPagePolicy.kt b/app/src/main/java/com/andrerinas/openheadunit/main/settings/SettingsPagePolicy.kt
+new file mode 100644
+index 0000000..4f03f79
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/main/settings/SettingsPagePolicy.kt
+@@ -0,0 +1,97 @@
++package com.andrerinas.openheadunit.main.settings
++
++import com.andrerinas.openheadunit.R
++
++/**
++ * Sorts the filtered settings into the pages of the settings screen. It runs after
++ * [SettingsFilterPolicy], whose scope rules go by the original sections, and never drops a row.
++ */
++object SettingsPagePolicy {
++
++    enum class Page(val id: String, val titleResId: Int) {
++        PHONE("phone", R.string.settings_page_phone),
++        CONNECTION("connection", R.string.settings_page_connection),
++        NATIVE_CARPLAY("nativeCarPlay", R.string.settings_page_native_carplay),
++        SCREEN("screen", R.string.settings_page_screen),
++        AUDIO("audio", R.string.category_audio),
++        CONTROLS("controls", R.string.settings_page_controls),
++        LOOK("look", R.string.settings_page_look),
++        BEHAVIOUR("behaviour", R.string.category_automation),
++        SYSTEM("system", R.string.settings_page_system),
++    }
++
++    /** The everyday rows, in the order the first page shows them. */
++    private val PHONE_ROWS = listOf(
++        "carPlayBoxEnabled", "carPlayBoxBtName", "projectionPlatform",
++        "autoStartSettings", "enableCarLauncher", "setDefaultLauncher",
++    )
++
++    private val CONNECTION_ROWS = setOf(
++        "connectionMode", "listenForUsbDevices", "autoRequestUsbPermission", "usbWirelessDongle",
++        "useLibusb", "galCompatibilityMode", "bluetoothAddress", "autoConnectSettings",
++    )
++
++    private fun pageOf(row: SettingItem, section: String?): Page = when {
++        row.stableId in PHONE_ROWS -> Page.PHONE
++        row is SettingItem.ScopeNotice || row.stableId in CONNECTION_ROWS -> Page.CONNECTION
++        else -> when (section) {
++            "wirelessConnection" -> Page.CONNECTION
++            "carPlay" -> Page.NATIVE_CARPLAY
++            "graphic", "video" -> Page.SCREEN
++            "audio" -> Page.AUDIO
++            "input", "navigation" -> Page.CONTROLS
++            "theming" -> Page.LOOK
++            "automation", "moreFeatures" -> Page.BEHAVIOUR
++            else -> Page.SYSTEM
++        }
++    }
++
++    /** The rows of each page that has any. A page fed by several sections keeps their titles. */
++    fun pages(items: List<SettingItem>): Map<Page, List<SettingItem>> {
++        class Group(val header: SettingItem.CategoryHeader?, val rows: MutableList<SettingItem> = mutableListOf())
++        val groups = sortedMapOf<Page, MutableList<Group>>()
++        var header: SettingItem.CategoryHeader? = null
++        var subHeader: SettingItem.SubHeader? = null
++        for (item in items) {
++            if (item is SettingItem.CategoryHeader) {
++                header = item
++                subHeader = null
++                continue
++            }
++            if (item is SettingItem.SubHeader) {
++                subHeader = item
++                continue
++            }
++            val page = pageOf(item, header?.stableId)
++            val own = groups.getOrPut(page) { mutableListOf() }
++            val group = own.lastOrNull()?.takeIf { it.header == header } ?: Group(header).also { own.add(it) }
++            // A row that moved to the first page leaves its section's sub-title behind.
++            if (page != Page.PHONE) {
++                subHeader?.let { group.rows.add(it) }
++                subHeader = null
++            }
++            group.rows.add(item)
++        }
++        return groups.mapValues { (page, own) ->
++            if (page == Page.PHONE) {
++                own.flatMap { it.rows }.sortedBy { PHONE_ROWS.indexOf(it.stableId) }
++            } else {
++                val titled = own.count { it.header != null } > 1
++                own.flatMap { group ->
++                    // "General" says nothing on a page that has a name of its own.
++                    val title = group.header?.takeIf { titled && it.stableId != "general" }
++                        ?.let { SettingItem.SubHeader("section_${it.stableId}", it.titleResId) }
++                    listOfNotNull(title) + group.rows
++                }
++            }
++        }
++    }
++
++    /** Every page under its own header, for the search, which looks through all of them. */
++    fun allPages(pages: Map<Page, List<SettingItem>>): List<SettingItem> =
++        pages.flatMap { (page, rows) -> listOf(SettingItem.CategoryHeader(page.id, page.titleResId)) + rows }
++
++    /** The page to show: [wanted] while it has rows, else the first one that does. */
++    fun shown(pages: Map<Page, List<SettingItem>>, wanted: String?): Page? =
++        pages.keys.firstOrNull { it.id == wanted } ?: pages.keys.firstOrNull()
++}
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/CrashLog.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/CrashLog.kt
 new file mode 100644
 index 0000000..5094053
@@ -1433,6 +1932,63 @@ index 0000000..5094053
 +            "native ${Debug.getNativeHeapAllocatedSize() shr 20} MB]"
 +    }
 +}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/HomeUiHelper.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/HomeUiHelper.kt
+index 09963d1..af28462 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/utils/HomeUiHelper.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/utils/HomeUiHelper.kt
+@@ -37,6 +37,7 @@ import androidx.annotation.IdRes
+ import androidx.core.content.ContextCompat
+ import androidx.core.view.doOnNextLayout
+ import com.andrerinas.openheadunit.R
++import com.andrerinas.openheadunit.connection.carplaybox.CarPlayBoxPolicy.HomeStatus as BoxStatus
+ import com.andrerinas.openheadunit.connection.ConnectionStage
+ import com.andrerinas.openheadunit.main.BarFitPolicy
+ import com.andrerinas.openheadunit.main.HomeColorPolicy
+@@ -547,15 +548,18 @@ object HomeUiHelper {
+         secondsLeft: Int,
+         palette: Palette,
+         /** The WiFi Direct group, shown under the step while a connection comes up. */
+-        networkLine: String? = null
++        networkLine: String? = null,
++        /** The CarPlay box, which runs outside [decision] and comes before it while it has a session. */
++        box: BoxStatus = BoxStatus.NONE
+     ) {
+         val card = rootView.findViewById<View>(R.id.home_primary_card) ?: return
+         (card as? FrameLayout)?.let {
+             applyFocusRing(context, it, context.resources.getDimension(R.dimen.home_panel_radius), palette)
+         }
+-        val reconnecting = decision.status == Status.RECONNECTING
+-        val connecting = decision.status == Status.CONNECTING
+-        val stage = decision.stage
++        val onBox = box != BoxStatus.NONE
++        val reconnecting = !onBox && decision.status == Status.RECONNECTING
++        val connecting = !onBox && decision.status == Status.CONNECTING
++        val stage = decision.stage.takeUnless { onBox }
+ 
+         val kicker = rootView.findViewById<TextView>(R.id.home_primary_kicker)
+         val title = rootView.findViewById<TextView>(R.id.home_primary_title)
+@@ -573,7 +577,20 @@ object HomeUiHelper {
+         val titleText: String
+         val subtitleText: String?
+         val actionLabel: String
+-        if (carPlayLive || carPlayOnly) {
++        if (onBox) {
++            val connected = box == BoxStatus.CONNECTED
++            kickerText = context.getString(R.string.home_kicker_dongle)
++            titleText = context.getString(if (connected) R.string.home_title_active else R.string.carplay_box_plug_phone)
++            subtitleText = if (connected) null else context.getString(R.string.home_subtitle_box_waiting)
++            actionLabel = context.getString(
++                when {
++                    !connected -> R.string.home_action_box_status
++                    carPlayOnly -> R.string.home_action_back_to_carplay
++                    settings.showsCarPlay() -> R.string.home_action_back_to_phone
++                    else -> R.string.home_action_back_to_android_auto
++                }
++            )
++        } else if (carPlayLive || carPlayOnly) {
+             kickerText = context.getString(R.string.category_carplay)
+             titleText = when {
+                 carPlayLive -> context.getString(R.string.home_title_active)
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/LogExporter.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/LogExporter.kt
 index 0838e0b..b61d712 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/utils/LogExporter.kt
@@ -1479,6 +2035,71 @@ index 056c5e2..2caf850 100644
          "carplay-native-enabled" to ValueType.BOOLEAN,
          "carplay-wireless-link" to ValueType.INT,
          "carplay-network-ssid" to ValueType.STRING,
+diff --git a/app/src/main/res/layout-land/fragment_settings.xml b/app/src/main/res/layout-land/fragment_settings.xml
+index 4422252..ca6e587 100644
+--- a/app/src/main/res/layout-land/fragment_settings.xml
++++ b/app/src/main/res/layout-land/fragment_settings.xml
+@@ -67,33 +67,6 @@
+             app:srcCompat="@drawable/ic_sym_search"
+             app:tint="?attr/settingsOnSurfaceVariant" />
+ 
+-        <ImageButton
+-            android:id="@+id/settingsReset"
+-            style="@style/SettingsIconButton"
+-            android:contentDescription="@string/reset_settings"
+-            app:srcCompat="@drawable/ic_sym_restart_alt"
+-            app:tint="?attr/settingsOnSurfaceVariant" />
+-
+-        <com.google.android.material.button.MaterialButton
+-            android:id="@+id/settingsSave"
+-            style="@style/Widget.Material3.Button"
+-            android:layout_width="wrap_content"
+-            android:layout_height="@dimen/settings_header_control_height"
+-            android:layout_marginStart="4dp"
+-            android:layout_marginLeft="4dp"
+-            android:enabled="false"
+-            android:insetTop="0dp"
+-            android:insetBottom="0dp"
+-            android:maxLines="1"
+-            android:minWidth="64dp"
+-            android:paddingLeft="20dp"
+-            android:paddingRight="20dp"
+-            android:text="@string/save"
+-            android:textAllCaps="false"
+-            android:textSize="@dimen/settings_control_text_size"
+-            app:iconPadding="6dp"
+-            app:iconSize="@dimen/settings_control_icon_size" />
+-
+     </LinearLayout>
+ 
+     <!-- A RelativeLayout rather than a weighted row: one weight level keeps the list from being
+@@ -132,14 +105,25 @@
+                 android:paddingTop="4dp"
+                 android:paddingEnd="8dp"
+                 android:paddingRight="8dp"
+-                android:paddingBottom="16dp" />
++                android:paddingBottom="4dp" />
+ 
+         </LinearLayout>
+ 
++        <include
++            layout="@layout/layout_settings_save_bar"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:layout_alignParentBottom="true"
++            android:layout_alignWithParentIfMissing="true"
++            android:layout_toEndOf="@id/settingsRail"
++            android:layout_toRightOf="@id/settingsRail"
++            android:visibility="gone" />
++
+         <androidx.recyclerview.widget.RecyclerView
+             android:id="@+id/settingsRecyclerView"
+             android:layout_width="match_parent"
+             android:layout_height="match_parent"
++            android:layout_above="@id/settingsSaveBar"
+             android:layout_toEndOf="@id/settingsRail"
+             android:layout_toRightOf="@id/settingsRail"
+             android:layout_alignWithParentIfMissing="true"
 diff --git a/app/src/main/res/layout/activity_carplay_box.xml b/app/src/main/res/layout/activity_carplay_box.xml
 index c46c84a..9149cee 100644
 --- a/app/src/main/res/layout/activity_carplay_box.xml
@@ -1499,6 +2120,259 @@ index c46c84a..9149cee 100644
      </LinearLayout>
  
  </FrameLayout>
+diff --git a/app/src/main/res/layout/fragment_settings.xml b/app/src/main/res/layout/fragment_settings.xml
+index e50ced1..89cb38a 100644
+--- a/app/src/main/res/layout/fragment_settings.xml
++++ b/app/src/main/res/layout/fragment_settings.xml
+@@ -48,33 +48,6 @@
+             app:srcCompat="@drawable/ic_sym_search"
+             app:tint="?attr/settingsOnSurfaceVariant" />
+ 
+-        <ImageButton
+-            android:id="@+id/settingsReset"
+-            style="@style/SettingsIconButton"
+-            android:contentDescription="@string/reset_settings"
+-            app:srcCompat="@drawable/ic_sym_restart_alt"
+-            app:tint="?attr/settingsOnSurfaceVariant" />
+-
+-        <com.google.android.material.button.MaterialButton
+-            android:id="@+id/settingsSave"
+-            style="@style/Widget.Material3.Button"
+-            android:layout_width="wrap_content"
+-            android:layout_height="@dimen/settings_header_control_height"
+-            android:layout_marginStart="4dp"
+-            android:layout_marginLeft="4dp"
+-            android:enabled="false"
+-            android:insetTop="0dp"
+-            android:insetBottom="0dp"
+-            android:maxLines="1"
+-            android:minWidth="64dp"
+-            android:paddingLeft="20dp"
+-            android:paddingRight="20dp"
+-            android:text="@string/save"
+-            android:textAllCaps="false"
+-            android:textSize="@dimen/settings_control_text_size"
+-            app:iconPadding="6dp"
+-            app:iconSize="@dimen/settings_control_icon_size" />
+-
+     </LinearLayout>
+ 
+     <include
+@@ -121,4 +94,6 @@
+         android:paddingBottom="24dp"
+         android:scrollbars="vertical" />
+ 
++    <include layout="@layout/layout_settings_save_bar" />
++
+ </LinearLayout>
+diff --git a/app/src/main/res/layout/layout_setting_item.xml b/app/src/main/res/layout/layout_setting_item.xml
+index d9f3432..95e4de1 100644
+--- a/app/src/main/res/layout/layout_setting_item.xml
++++ b/app/src/main/res/layout/layout_setting_item.xml
+@@ -26,40 +26,13 @@
+         android:layout_weight="1"
+         android:orientation="vertical">
+ 
+-        <androidx.constraintlayout.widget.ConstraintLayout
+-            android:layout_width="match_parent"
+-            android:layout_height="wrap_content">
+-
+-            <TextView
+-                android:id="@+id/settingName"
+-                android:layout_width="wrap_content"
+-                android:layout_height="wrap_content"
+-                android:textColor="?attr/settingsOnSurface"
+-                android:textSize="@dimen/settings_row_title_size"
+-                tools:text="Connection mode"
+-                app:layout_constrainedWidth="true"
+-                app:layout_constraintBottom_toBottomOf="parent"
+-                app:layout_constraintEnd_toStartOf="@id/settingHelp"
+-                app:layout_constraintHorizontal_bias="0"
+-                app:layout_constraintHorizontal_chainStyle="packed"
+-                app:layout_constraintStart_toStartOf="parent"
+-                app:layout_constraintTop_toTopOf="parent" />
+-
+-            <ImageButton
+-                android:id="@+id/settingHelp"
+-                android:layout_width="48dp"
+-                android:layout_height="48dp"
+-                android:background="?attr/selectableItemBackgroundBorderless"
+-                android:padding="14dp"
+-                android:scaleType="fitCenter"
+-                android:visibility="gone"
+-                app:layout_constraintBottom_toBottomOf="parent"
+-                app:layout_constraintEnd_toEndOf="parent"
+-                app:layout_constraintStart_toEndOf="@id/settingName"
+-                app:layout_constraintTop_toTopOf="parent"
+-                tools:ignore="ContentDescription" />
+-
+-        </androidx.constraintlayout.widget.ConstraintLayout>
++        <TextView
++            android:id="@+id/settingName"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:textColor="?attr/settingsOnSurface"
++            android:textSize="@dimen/settings_row_title_size"
++            tools:text="Connection mode" />
+ 
+         <TextView
+             android:id="@+id/settingDescription"
+@@ -99,6 +72,16 @@
+         android:textSize="@dimen/settings_row_value_size"
+         tools:text="USB" />
+ 
++    <ImageButton
++        android:id="@+id/settingHelp"
++        android:layout_width="48dp"
++        android:layout_height="48dp"
++        android:background="?attr/selectableItemBackgroundBorderless"
++        android:padding="14dp"
++        android:scaleType="fitCenter"
++        android:visibility="gone"
++        tools:ignore="ContentDescription" />
++
+     <ImageView
+         android:layout_width="@dimen/settings_row_icon_size"
+         android:layout_height="@dimen/settings_row_icon_size"
+diff --git a/app/src/main/res/layout/layout_setting_item_toggle.xml b/app/src/main/res/layout/layout_setting_item_toggle.xml
+index 97b54c6..ba3e7b9 100644
+--- a/app/src/main/res/layout/layout_setting_item_toggle.xml
++++ b/app/src/main/res/layout/layout_setting_item_toggle.xml
+@@ -25,40 +25,13 @@
+         android:layout_weight="1"
+         android:orientation="vertical">
+ 
+-        <androidx.constraintlayout.widget.ConstraintLayout
+-            android:layout_width="match_parent"
+-            android:layout_height="wrap_content">
+-
+-            <TextView
+-                android:id="@+id/settingName"
+-                android:layout_width="wrap_content"
+-                android:layout_height="wrap_content"
+-                android:textColor="?attr/settingsOnSurface"
+-                android:textSize="@dimen/settings_row_title_size"
+-                tools:text="Audio Sink"
+-                app:layout_constrainedWidth="true"
+-                app:layout_constraintBottom_toBottomOf="parent"
+-                app:layout_constraintEnd_toStartOf="@id/settingHelp"
+-                app:layout_constraintHorizontal_bias="0"
+-                app:layout_constraintHorizontal_chainStyle="packed"
+-                app:layout_constraintStart_toStartOf="parent"
+-                app:layout_constraintTop_toTopOf="parent" />
+-
+-            <ImageButton
+-                android:id="@+id/settingHelp"
+-                android:layout_width="48dp"
+-                android:layout_height="48dp"
+-                android:background="?attr/selectableItemBackgroundBorderless"
+-                android:padding="14dp"
+-                android:scaleType="fitCenter"
+-                android:visibility="gone"
+-                app:layout_constraintBottom_toBottomOf="parent"
+-                app:layout_constraintEnd_toEndOf="parent"
+-                app:layout_constraintStart_toEndOf="@id/settingName"
+-                app:layout_constraintTop_toTopOf="parent"
+-                tools:ignore="ContentDescription" />
+-
+-        </androidx.constraintlayout.widget.ConstraintLayout>
++        <TextView
++            android:id="@+id/settingName"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:textColor="?attr/settingsOnSurface"
++            android:textSize="@dimen/settings_row_title_size"
++            tools:text="Audio Sink" />
+ 
+         <TextView
+             android:id="@+id/settingDescription"
+@@ -73,6 +46,16 @@
+ 
+     </LinearLayout>
+ 
++    <ImageButton
++        android:id="@+id/settingHelp"
++        android:layout_width="48dp"
++        android:layout_height="48dp"
++        android:background="?attr/selectableItemBackgroundBorderless"
++        android:padding="14dp"
++        android:scaleType="fitCenter"
++        android:visibility="gone"
++        tools:ignore="ContentDescription" />
++
+     <androidx.appcompat.widget.SwitchCompat
+         android:id="@+id/settingSwitch"
+         style="@style/Widget.AppCompat.CompoundButton.Switch"
+diff --git a/app/src/main/res/layout/layout_setting_subheader.xml b/app/src/main/res/layout/layout_setting_subheader.xml
+index b38e4bb..e003b84 100644
+--- a/app/src/main/res/layout/layout_setting_subheader.xml
++++ b/app/src/main/res/layout/layout_setting_subheader.xml
+@@ -13,7 +13,6 @@
+     android:paddingEnd="@dimen/settings_row_padding_start"
+     android:paddingRight="@dimen/settings_row_padding_start"
+     android:paddingBottom="@dimen/settings_section_title_padding_bottom"
+-    android:textAllCaps="true"
+     android:textColor="?attr/settingsOnSurfaceVariant"
+     android:textSize="@dimen/settings_row_description_size"
+     tools:text="Bluetooth route" />
+diff --git a/app/src/main/res/layout/layout_settings_save_bar.xml b/app/src/main/res/layout/layout_settings_save_bar.xml
+new file mode 100644
+index 0000000..ac25210
+--- /dev/null
++++ b/app/src/main/res/layout/layout_settings_save_bar.xml
+@@ -0,0 +1,52 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Shown under the settings list only while there are unsaved changes. Colors set in code. -->
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:id="@+id/settingsSaveBar"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:gravity="center_vertical"
++    android:orientation="horizontal"
++    android:paddingLeft="@dimen/settings_row_padding_start"
++    android:paddingTop="8dp"
++    android:paddingRight="16dp"
++    android:paddingBottom="8dp"
++    android:visibility="gone">
++
++    <TextView
++        android:id="@+id/settingsSaveNote"
++        android:layout_width="0dp"
++        android:layout_height="wrap_content"
++        android:layout_weight="1"
++        android:accessibilityLiveRegion="polite"
++        android:maxLines="2"
++        android:text="@string/unsaved_changes"
++        android:textSize="@dimen/settings_control_text_size" />
++
++    <com.google.android.material.button.MaterialButton
++        android:id="@+id/settingsDiscard"
++        style="@style/Widget.Material3.Button.TextButton"
++        android:layout_width="wrap_content"
++        android:layout_height="@dimen/settings_header_control_height"
++        android:layout_marginLeft="12dp"
++        android:insetTop="0dp"
++        android:insetBottom="0dp"
++        android:maxLines="1"
++        android:text="@string/discard"
++        android:textAllCaps="false"
++        android:textSize="@dimen/settings_control_text_size" />
++
++    <com.google.android.material.button.MaterialButton
++        android:id="@+id/settingsSave"
++        style="@style/Widget.Material3.Button"
++        android:layout_width="wrap_content"
++        android:layout_height="@dimen/settings_header_control_height"
++        android:layout_marginLeft="12dp"
++        android:insetTop="0dp"
++        android:insetBottom="0dp"
++        android:maxLines="1"
++        android:minWidth="120dp"
++        android:text="@string/save"
++        android:textAllCaps="false"
++        android:textSize="@dimen/settings_control_text_size" />
++
++</LinearLayout>
 diff --git a/app/src/main/res/values-ar/strings.xml b/app/src/main/res/values-ar/strings.xml
 index 719e907..4864891 100644
 --- a/app/src/main/res/values-ar/strings.xml
@@ -1619,6 +2493,32 @@ index 664743b..80795da 100644
      <string name="remove">Retirer</string>
      <string name="usb">USB</string>
      <string name="wifi">Wi-Fi</string>
+diff --git a/app/src/main/res/values-h460dp-land/dimens_settings.xml b/app/src/main/res/values-h460dp-land/dimens_settings.xml
+index 2df1aa2..677446d 100644
+--- a/app/src/main/res/values-h460dp-land/dimens_settings.xml
++++ b/app/src/main/res/values-h460dp-land/dimens_settings.xml
+@@ -8,10 +8,10 @@
+     <dimen name="settings_header_control_height">58dp</dimen>
+     <dimen name="settings_tab_height">52dp</dimen>
+     <dimen name="settings_tab_min_width">146dp</dimen>
+-    <dimen name="settings_rail_item_height">62dp</dimen>
++    <dimen name="settings_rail_item_height">54dp</dimen>
+     <dimen name="settings_rail_text_size">20sp</dimen>
+     <dimen name="settings_row_min_height">78dp</dimen>
+-    <dimen name="settings_row_padding_vertical">12dp</dimen>
++    <dimen name="settings_row_padding_vertical">8dp</dimen>
+     <dimen name="settings_row_padding_start">26dp</dimen>
+     <dimen name="settings_group_radius">26dp</dimen>
+     <dimen name="settings_section_spacing">20dp</dimen>
+@@ -19,7 +19,7 @@
+     <dimen name="settings_section_title_padding_bottom">10dp</dimen>
+     <dimen name="settings_scope_notice_min_height">62dp</dimen>
+     <dimen name="settings_row_title_size">21sp</dimen>
+-    <dimen name="settings_row_description_size">18sp</dimen>
++    <dimen name="settings_row_description_size">16sp</dimen>
+     <dimen name="settings_content_padding_start">16dp</dimen>
+     <dimen name="settings_content_padding_end">32dp</dimen>
+     <dimen name="settings_title_text_size">29sp</dimen>
 diff --git a/app/src/main/res/values-hi/strings.xml b/app/src/main/res/values-hi/strings.xml
 index 97c0979..e8b621f 100644
 --- a/app/src/main/res/values-hi/strings.xml
@@ -1963,6 +2863,39 @@ index b5892b9..21a061b 100644
      <string name="remove">Xoá</string>
      <string name="usb">USB</string>
      <string name="wifi">WiFi</string>
+diff --git a/app/src/main/res/values-w400dp-port/bools_settings.xml b/app/src/main/res/values-w720dp-land/bools_settings.xml
+similarity index 53%
+rename from app/src/main/res/values-w400dp-port/bools_settings.xml
+rename to app/src/main/res/values-w720dp-land/bools_settings.xml
+index 3d00b72..abb0053 100644
+--- a/app/src/main/res/values-w400dp-port/bools_settings.xml
++++ b/app/src/main/res/values-w720dp-land/bools_settings.xml
+@@ -1,4 +1,4 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <bool name="settings_save_full_label">true</bool>
++    <bool name="settings_rail_always_open">true</bool>
+ </resources>
+diff --git a/app/src/main/res/values-w900dp/bools_settings.xml b/app/src/main/res/values-w900dp/bools_settings.xml
+deleted file mode 100644
+index 3d00b72..0000000
+--- a/app/src/main/res/values-w900dp/bools_settings.xml
++++ /dev/null
+@@ -1,4 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<resources>
+-    <bool name="settings_save_full_label">true</bool>
+-</resources>
+diff --git a/app/src/main/res/values-w960dp-h460dp-land/dimens_settings.xml b/app/src/main/res/values-w960dp-h460dp-land/dimens_settings.xml
+index f46483e..5b41120 100644
+--- a/app/src/main/res/values-w960dp-h460dp-land/dimens_settings.xml
++++ b/app/src/main/res/values-w960dp-h460dp-land/dimens_settings.xml
+@@ -2,4 +2,5 @@
+ <resources>
+     <!-- The category rail on car panels, wider for the car-sized labels (values-h460dp-land). -->
+     <dimen name="settings_rail_width">296dp</dimen>
++    <dimen name="settings_inline_value_max_width">320dp</dimen>
+ </resources>
 diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
 index 055521f..a86633c 100644
 --- a/app/src/main/res/values-zh-rCN/strings.xml
@@ -2003,8 +2936,25 @@ index 0090b19..c9d6ecf 100644
      <string name="remove">移除</string>
      <string name="usb">USB</string>
      <string name="wifi">Wi-Fi</string>
+diff --git a/app/src/main/res/values/bools_settings.xml b/app/src/main/res/values/bools_settings.xml
+index 94b3765..567c84b 100644
+--- a/app/src/main/res/values/bools_settings.xml
++++ b/app/src/main/res/values/bools_settings.xml
+@@ -6,10 +6,10 @@
+     <bool name="settings_rail_foldable">true</bool>
+     <!-- A search field in the header when it fits; otherwise a search button that opens one. -->
+     <bool name="settings_search_inline">false</bool>
+-    <!-- "Save (Reconnect needed)" spelled out when it fits; otherwise "Save" with a sync icon. -->
+-    <bool name="settings_save_full_label">false</bool>
+     <!-- The screen title, dropped on narrow landscape panels where the header is one row. -->
+     <bool name="settings_show_title">true</bool>
+     <!-- The check mark on the selected tab, dropped where the tabs are tight. -->
+     <bool name="settings_tab_check_icon">false</bool>
++    <!-- Room for every category name, so the rail needs no fold button. -->
++    <bool name="settings_rail_always_open">false</bool>
+ </resources>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index 6b2af96..f00d4ba 100644
+index 6b2af96..bebc716 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
 @@ -9,7 +9,7 @@
@@ -2025,18 +2975,105 @@ index 6b2af96..f00d4ba 100644
      <string name="remove">Remove</string>
      <string name="usb">USB</string>
      <string name="wifi">WiFi</string>
-@@ -1775,7 +1775,10 @@
+@@ -483,7 +483,7 @@
+     <string name="reset">Reset</string>
+     <string name="reset_settings">Reset to Defaults</string>
+     <string name="reset_settings_confirm">Are you sure you want to reset all settings to their default values? This will restart the app.</string>
+-    <string name="reset_settings_description">Clears all configuration, cached data and auto-connect preferences. The app will restart to apply the factory defaults.</string>
++    <string name="reset_settings_description">Puts every setting back to its default. Backups are kept.</string>
+     <string name="gps_for_navigation">Use this unit\'s GPS in Android Auto</string>
+     <string name="gps_for_navigation_description">Android Auto takes the car\'s position from this unit, not from the phone.</string>
+     <string name="gps_for_navigation_help">Chooses where Android Auto gets the car\'s position for maps and navigation. On: this app sends this unit\'s own GPS position to the phone. Off: the phone uses its own location. Turn it on when this unit has a GPS antenna with a better view of the sky than the phone. The app sends only a real GPS fix, never a network position. If this unit loses its GPS fix for a while, the phone uses its own location again. Turning this off does not turn off this unit\'s GPS. Applies at the next connection.</string>
+@@ -662,6 +662,14 @@
+     <string name="change_language">Change Language</string>
+ 
+     <!-- Categories for SettingsFragment -->
++    <string name="settings_page_phone">Dongle and phone</string>
++    <string name="settings_page_connection">USB and Wi-Fi</string>
++    <string name="settings_page_native_carplay">Direct CarPlay</string>
++    <string name="settings_page_screen">Screen</string>
++    <string name="settings_page_controls">Controls and GPS</string>
++    <string name="settings_page_look">Appearance</string>
++    <string name="settings_page_system">System and help</string>
++    <string name="settings_unsaved_reconnect">Unsaved changes. Your phone may need to reconnect.</string>
+     <string name="category_general">General</string>
+     <string name="auto_start_self_mode">Auto start Self-Mode</string>
+     <string name="auto_start_self_mode_description">Automatically start Self-Mode when the application is opened.</string>
+@@ -684,8 +692,8 @@
+     <string name="auto_request_usb_permission_label">Automatically request USB permission</string>
+     <string name="auto_request_usb_permission_summary">Request USB access automatically if Android does not open this app on plug-in.</string>
+     <string name="auto_request_usb_permission_help">Keep this on for Android head units and permanently plugged-in USB dongles whose system skips Android\'s USB chooser or forgets defaults after reboot. Turn it off if you share USB devices with another app and want only Android\'s own dialog to ask.</string>
+-    <string name="usb_wireless_dongle_label">Wireless USB dongle</string>
+-    <string name="usb_wireless_dongle_summary">Show wireless labels on the home screen instead of cable for USB connections.</string>
++    <string name="usb_wireless_dongle_label">Wireless labels on the home screen</string>
++    <string name="usb_wireless_dongle_summary">Only changes the words shown for USB. It does not turn a dongle on.</string>
+     <string name="usb_wireless_dongle_help">Turn this on if you connect via a wireless USB adapter such as AAWireless or Carlinkit. Open Headunit cannot tell a dongle apart from a direct cable, so this changes the home screen labels from cable to wireless.</string>
+     <string name="show_toast_messages">Show Toast Messages</string>
+     <string name="show_toast_messages_description">Display status toast popups on connection, disconnect, and mode switching.</string>
+@@ -697,7 +705,7 @@
+     <string name="auto_start_usb_open_label">Open the app when plugged in</string>
+     <string name="auto_start_usb_open_description">Opens Open Headunit when a phone or dongle is plugged in. It also starts the app after a boot or a wake to look for a plugged-in phone, and keeps it watching after Exit.</string>
+     <string name="auto_start_usb_open_summary">Opens the app when a phone or dongle is plugged in.</string>
+-    <string name="auto_start_settings">Auto-start settings</string>
++    <string name="auto_start_settings">Start automatically</string>
+     <string name="auto_start_settings_description">Configure when the app starts automatically.</string>
+     <string name="auto_start_oem_warning">This device may require enabling auto-start and removing battery optimization or background restrictions for this app.\n\nOn head units with Quick Boot (fast boot), auto-start may not work. Look for \"DuraSpeed\" in your system settings and enable this app there. On some head units, DuraSpeed is hidden and you may need an app like \"Hidden Settings\" to find it. If you don\'t have DuraSpeed, try disabling Quick Boot.</string>
+     <string name="car_launcher_autostart_info">Open Headunit is configured as your car launcher. It starts automatically on system boot.</string>
+@@ -805,7 +813,7 @@
+     <string name="auto_connect_last_session_description">Automatically reconnect to the last used device on app startup.</string>
+     <string name="auto_connect_single_usb">Auto-connect USB device</string>
+     <string name="auto_connect_single_usb_description">Automatically connect when only one compatible device is available.</string>
+-    <string name="auto_connect_settings">Auto-Connect Settings</string>
++    <string name="auto_connect_settings">Connect automatically</string>
+     <string name="auto_connect_settings_description">Configure auto-connect methods and their priority order.</string>
+     <string name="auto_connect_help">These methods run automatically when the app opens. Enable the ones you want, then drag to set the order. The first enabled method that succeeds will be used.</string>
+     <string name="auto_connect_screen_help">Sets how the app connects by itself when it opens. Turn on the methods you want and drag them into the order to try. The first that succeeds is used. The delay gives WiFi time to wake on a slow unit. Nothing here changes a connection you start yourself. Save applies the changes.</string>
+@@ -862,7 +870,7 @@
+     <string name="device_specific_pause_projection_reverse_summary">Pause Android Auto while the car is in Reverse.</string>
+     <string name="device_specific_pause_projection_reverse_tengshi_help">Android Auto stays behind the rear camera while the car is in Reverse and comes back after it. The fix needs the unit\'s MainUI service.</string>
+     <string name="device_specific_pause_projection_reverse_help">While the car is in Reverse, the app releases Android Auto video focus so the rear camera can show. When Reverse ends, the projection comes back. The app reads the gear from the unit\'s MCU, so the fix works only where the app can reach the MCU.</string>
+-    <string name="pref_enable_car_launcher_title">Use as Car Launcher</string>
++    <string name="pref_enable_car_launcher_title">Use as home screen</string>
+     <string name="pref_enable_car_launcher_summary">Open the app from the Home button.</string>
+     <string name="pref_enable_car_launcher_help">Registers Open Headunit as a Home screen app, so it opens when the car or headunit Home button is pressed.</string>
+     <string name="pref_set_default_launcher_title">Default Home App</string>
+@@ -1774,10 +1782,13 @@
+     <string name="hotspot_qr_description">Wireless Helper Configuration QR Code</string>
      <string name="scan_with_wireless_helper">Scan this QR Code using the QR Scanner in Wireless Helper on your phone.</string>
      <string name="share_hotspot_qr_error">Could not retrieve active Wi-Fi hotspot credentials. Please ensure your hotspot is turned on and Location is enabled.</string>
-     <string name="carplay_box_title">CarPlay box (experimental)</string>
+-    <string name="carplay_box_title">CarPlay box (experimental)</string>
 -    <string name="carplay_box_plug_phone">Plug your iPhone into the CarPlay box</string>
++    <string name="carplay_box_title">Use the wireless dongle</string>
 +    <string name="carplay_box_name_title">Dongle Bluetooth name</string>
 +    <string name="carplay_box_name_message">The name your phone shows for the dongle. Up to 15 letters, numbers, spaces or hyphens. Save, connect the dongle once, then unplug it and plug it in again. Leave it empty to keep the name the dongle has.</string>
 +    <string name="carplay_box_name_invalid">Use up to 15 letters, numbers, spaces or hyphens.</string>
 +    <string name="carplay_box_plug_phone">Waiting for your phone</string>
      <string name="carplay_box_bt_name">Or pair your phone over Bluetooth with %1$s</string>
-     <string name="carplay_box_description">Opens a plugged-in CarPlay box. Keep this app open. Untested with an iPhone.</string>
+-    <string name="carplay_box_description">Opens a plugged-in CarPlay box. Keep this app open. Untested with an iPhone.</string>
++    <string name="carplay_box_description">Opens a plugged-in Carlinkit-type dongle for Android Auto or CarPlay.</string>
      <string name="carplay_native_header">Native CarPlay (experimental)</string>
+     <string name="carplay_native_title">Native CarPlay over USB</string>
+     <string name="carplay_native_description">Experimental. iOS 17 and your own Apple identity. Takes the VPN slot.</string>
+@@ -1807,7 +1818,7 @@
+     <string name="carplay_native_wireless_connected">Wireless: connected</string>
+     <string name="carplay_native_wireless_bt_mac_hint">Wireless: Bluetooth MAC hidden by Android — set Bluetooth Address under Wireless Connection</string>
+     <string name="category_carplay">Apple CarPlay</string>
+-    <string name="projection_platform">Projection platform</string>
++    <string name="projection_platform">Phone type</string>
+     <string name="projection_platform_help">Choose whether you use Android Auto, Apple CarPlay, or both. Settings and background listeners for the unused platform are hidden.</string>
+     <string name="projection_platform_android_auto">Android Auto</string>
+     <string name="projection_platform_carplay">Apple CarPlay</string>
+@@ -2058,6 +2069,10 @@
+     <string name="home_subtitle_wifi">Over WiFi</string>
+     <string name="home_subtitle_self">Runs Android Auto on the radio itself</string>
+     <string name="home_action_back_to_android_auto">Back to Android Auto</string>
++    <string name="home_kicker_dongle">Wireless dongle</string>
++    <string name="home_subtitle_box_waiting">Keep Bluetooth and Wi-Fi on</string>
++    <string name="home_action_box_status">See progress</string>
++    <string name="home_action_back_to_phone">Back to phone screen</string>
+     <string name="home_action_connect_now">Connect now</string>
+     <string name="home_action_search_again">Search again</string>
+     <string name="home_action_connect_usb">Connect over USB</string>
 diff --git a/app/src/main/res/xml/shortcuts.xml b/app/src/main/res/xml/shortcuts.xml
 index be444dd..2d9bfd6 100644
 --- a/app/src/main/res/xml/shortcuts.xml
@@ -2559,6 +3596,24 @@ index cf9fce5..b46c963 100644
 +        assertFalse(CarPlayBoxLinkSession.wentDeaf(1000, 900, CarPlayBoxLinkSession.MAX_REOPENS, 1000 + limit))
 +    }
  }
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxPolicyTest.kt b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxPolicyTest.kt
+index 83598f6..955a368 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxPolicyTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxPolicyTest.kt
+@@ -174,4 +174,13 @@ class CarPlayBoxPolicyTest {
+         assertFalse(CarPlayBoxPolicy.phoneLeftPlugged(true, CarPlayBoxLinkSession.Phase.Ended("unplugged")))
+         assertFalse(CarPlayBoxPolicy.phoneLeftPlugged(true, null))
+     }
++
++    @Test
++    fun `the home says connected only once the phone is on the box`() {
++        assertEquals(CarPlayBoxPolicy.HomeStatus.CONNECTED, CarPlayBoxPolicy.homeStatus(CarPlayBoxLinkSession.Phase.Linked(true)))
++        assertEquals(CarPlayBoxPolicy.HomeStatus.WAITING, CarPlayBoxPolicy.homeStatus(CarPlayBoxLinkSession.Phase.Linked(false)))
++        assertEquals(CarPlayBoxPolicy.HomeStatus.WAITING, CarPlayBoxPolicy.homeStatus(CarPlayBoxLinkSession.Phase.Opening))
++        assertEquals(CarPlayBoxPolicy.HomeStatus.NONE, CarPlayBoxPolicy.homeStatus(CarPlayBoxLinkSession.Phase.Idle))
++        assertEquals(CarPlayBoxPolicy.HomeStatus.NONE, CarPlayBoxPolicy.homeStatus(CarPlayBoxLinkSession.Phase.Ended("x")))
++    }
+ }
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxStepsTest.kt b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxStepsTest.kt
 new file mode 100644
 index 0000000..114e169
@@ -2594,6 +3649,78 @@ index 0000000..114e169
 +
 +    @Test fun `short payloads do not throw`() {
 +        for (type in 0..0xCC) step(type)
++    }
++}
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/main/HomeBoxCardTest.kt b/app/src/test/java/com/andrerinas/openheadunit/main/HomeBoxCardTest.kt
+new file mode 100644
+index 0000000..3a3bac7
+--- /dev/null
++++ b/app/src/test/java/com/andrerinas/openheadunit/main/HomeBoxCardTest.kt
+@@ -0,0 +1,66 @@
++package com.andrerinas.openheadunit.main
++
++import android.app.Application
++import android.view.View
++import android.widget.FrameLayout
++import android.widget.TextView
++import androidx.appcompat.app.AppCompatActivity
++import com.andrerinas.openheadunit.R
++import com.andrerinas.openheadunit.connection.carplaybox.CarPlayBoxPolicy.HomeStatus
++import com.andrerinas.openheadunit.utils.HomeUiHelper
++import com.andrerinas.openheadunit.utils.Settings
++import org.junit.Assert.assertEquals
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.Robolectric
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++
++/** With a phone on the dongle the home says so, even while the app's own reconnect counts down. */
++@RunWith(RobolectricTestRunner::class)
++@Config(application = Application::class, sdk = [34], qualifiers = "w1024dp-h600dp-land-mdpi")
++class HomeBoxCardTest {
++
++    private fun card(box: HomeStatus): View {
++        val activity = Robolectric.buildActivity(AppCompatActivity::class.java)
++            .also { it.get().setTheme(R.style.AppTheme) }.setup().get()
++        val root = FrameLayout(activity)
++        activity.layoutInflater.inflate(R.layout.fragment_home, root, true)
++        val decision = HomePrimaryPolicy.decide(HomePrimaryPolicy.Input(
++            chosen = emptySet(), lastConnection = null, usbPhoneDetected = false, sessionActive = false,
++            reconnectTarget = HomePrimaryPolicy.Connection.USB, wifiScanning = false,
++        ))
++        HomeUiHelper.applyPrimaryCard(
++            activity, root, Settings(activity), decision, null, 9,
++            HomeUiHelper.palette(activity, HomeThemePolicy.Mode.DARK), box = box
++        )
++        return root
++    }
++
++    private fun View.title() = findViewById<TextView>(R.id.home_primary_title).text.toString()
++    private fun View.action() = findViewById<View>(R.id.home_primary_action).contentDescription.toString()
++    private fun View.countdown() = findViewById<View>(R.id.home_countdown).visibility
++
++    @Test
++    fun `a connected phone is named as connected and the button leads back to it`() {
++        val card = card(HomeStatus.CONNECTED)
++        assertEquals("Your phone is connected", card.title())
++        assertEquals("Back to phone screen", card.action())
++        assertEquals(View.GONE, card.countdown())
++    }
++
++    @Test
++    fun `a dongle without its phone says it waits`() {
++        val card = card(HomeStatus.WAITING)
++        assertEquals("Waiting for your phone", card.title())
++        assertEquals("See progress", card.action())
++    }
++
++    @Test
++    fun `without a dongle session the card is as before`() {
++        val card = card(HomeStatus.NONE)
++        assertEquals("Reconnecting", card.title())
++        assertEquals("Connect now", card.action())
++        assertEquals(View.VISIBLE, card.countdown())
 +    }
 +}
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/main/HomeShadeSwipeTest.kt b/app/src/test/java/com/andrerinas/openheadunit/main/HomeShadeSwipeTest.kt
@@ -2705,6 +3832,68 @@ index 17b56a9..6f5b7c5 100644
          copy.loadFrom(settings)
          assertFalse(copy.differsFrom(settings))
      }
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/main/settings/SettingsPagePolicyTest.kt b/app/src/test/java/com/andrerinas/openheadunit/main/settings/SettingsPagePolicyTest.kt
+new file mode 100644
+index 0000000..2aff88c
+--- /dev/null
++++ b/app/src/test/java/com/andrerinas/openheadunit/main/settings/SettingsPagePolicyTest.kt
+@@ -0,0 +1,56 @@
++package com.andrerinas.openheadunit.main.settings
++
++import com.andrerinas.openheadunit.main.settings.SettingsPagePolicy.Page
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Test
++
++class SettingsPagePolicyTest {
++
++    private fun row(id: String) = SettingItem.SettingEntry(stableId = id, nameResId = 1, value = "", onClick = {})
++    private fun section(id: String) = SettingItem.CategoryHeader(id, id.hashCode())
++    private fun ids(rows: List<SettingItem>?) = rows?.map { it.stableId }
++
++    private val list = listOf(
++        section("general"), row("appLanguage"), row("projectionPlatform"), row("connectionMode"),
++        section("carPlay"), row("carPlayBoxEnabled"), row("carPlayBoxBtName"),
++        SettingItem.SubHeader("carPlayNative", 2), row("carPlayNativeEnabled"),
++        section("graphic"), row("resolution"),
++        section("video"), row("videoCodec"),
++        section("automation"), row("autoStartSettings"),
++        section("somethingNew"), row("newRow"),
++    )
++
++    @Test
++    fun `the first page has the dongle first and its name next`() {
++        val pages = SettingsPagePolicy.pages(list)
++        assertEquals(Page.PHONE, pages.keys.first())
++        assertEquals(listOf("carPlayBoxEnabled", "carPlayBoxBtName", "projectionPlatform", "autoStartSettings"), ids(pages[Page.PHONE]))
++    }
++
++    @Test
++    fun `every row lands on exactly one page, an unknown section included`() {
++        fun rows(items: List<SettingItem>) = items.filterIsInstance<SettingItem.SettingEntry>().map { it.stableId }
++        val pages = SettingsPagePolicy.pages(list)
++        assertEquals(rows(list).sorted(), pages.values.flatMap { rows(it) }.sorted())
++        assertEquals(rows(list).sorted(), rows(SettingsPagePolicy.allPages(pages)).sorted())
++        assertEquals(listOf("appLanguage", "section_somethingNew", "newRow"), ids(pages[Page.SYSTEM]))
++    }
++
++    @Test
++    fun `a page fed by two sections keeps their titles`() {
++        val pages = SettingsPagePolicy.pages(list)
++        assertEquals(listOf("section_graphic", "resolution", "section_video", "videoCodec"), ids(pages[Page.SCREEN]))
++        assertEquals(listOf("carPlayNative", "carPlayNativeEnabled"), ids(pages[Page.NATIVE_CARPLAY]))
++    }
++
++    @Test
++    fun `a page without rows is not offered and gives way to the first`() {
++        val pages = SettingsPagePolicy.pages(list)
++        assertNull(pages[Page.AUDIO])
++        assertEquals(Page.SCREEN, SettingsPagePolicy.shown(pages, "screen"))
++        assertEquals(Page.PHONE, SettingsPagePolicy.shown(pages, "audio"))
++        assertEquals(Page.PHONE, SettingsPagePolicy.shown(pages, null))
++        assertNull(SettingsPagePolicy.shown(emptyMap(), null))
++    }
++}
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/utils/CrashLogTest.kt b/app/src/test/java/com/andrerinas/openheadunit/utils/CrashLogTest.kt
 new file mode 100644
 index 0000000..6c8216f
