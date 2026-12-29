@@ -42,7 +42,7 @@ find "$PWD/app/build/outputs/apk/github/release" -name '*.apk'
 exit 0
 __PATCH__
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 68a31d6..7036b49 100644
+index 68a31d6..f1f6587 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -93,11 +93,11 @@ android {
@@ -55,8 +55,8 @@ index 68a31d6..7036b49 100644
          targetSdk = 36
 -        versionCode = 134
 -        versionName = "4.2.3"
-+        versionCode = 137
-+        versionName = "4.2.3-ccpa4"
++        versionCode = 138
++        versionName = "4.2.3-ccpa5"
          setProperty("archivesBaseName", "${applicationId}_${versionName}")
          testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
          multiDexEnabled = true
@@ -84,10 +84,10 @@ index ea1aac7..d79ef73 100644
 +# Readable stacks in crash-log.txt; there is no mapping file on the unit.
 +-dontobfuscate
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 759e4de..d660475 100644
+index 759e4de..7102a96 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
-@@ -61,7 +61,7 @@
+@@ -61,10 +61,12 @@
          android:required="false" />
  
      <permission
@@ -96,6 +96,11 @@ index 759e4de..d660475 100644
          android:protectionLevel="signature" />
  
      <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
++    <!-- One swipe down on the home screen opens the notifications (HomeShadeSwipe). -->
++    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/App.kt b/app/src/main/java/com/andrerinas/openheadunit/App.kt
 index 86e3635..8e4ea1d 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/App.kt
@@ -125,10 +130,18 @@ index 86e3635..8e4ea1d 100644
          startedActivityCount++
          if (startedActivityCount == 1) {
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
-index 1fd5a00..4f25cf9 100644
+index 1fd5a00..92d8355 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
-@@ -250,6 +250,7 @@ class AapService : Service() {
+@@ -117,6 +117,7 @@ import com.andrerinas.openheadunit.location.GpsLocationService
+ import com.andrerinas.openheadunit.utils.LocaleHelper
+ import com.andrerinas.openheadunit.utils.LogExporter
+ import com.andrerinas.openheadunit.utils.NightModeManager
++import kotlinx.coroutines.delay
+ import kotlinx.coroutines.*
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.combine
+@@ -250,6 +251,7 @@ class AapService : Service() {
                      preset = com.andrerinas.openheadunit.utils.CarPlayScreenSize.preset(this@AapService, app.settings),
                  )
              },
@@ -136,6 +149,55 @@ index 1fd5a00..4f25cf9 100644
          ).also {
              watchCarModeSource(it.state)
              watchCarPlayBoxRaises(it)
+@@ -265,12 +267,26 @@ class AapService : Service() {
+             box.screenRaises.collect { raises ->
+                 if (raises != raisedAt) {
+                     raisedAt = raises
+-                    if (box.isLive) raiseCarPlayBox()
++                    if (box.isLive) raiseCarPlayBoxAfterPrompt()
+                 }
+             }
+         }
+     }
+ 
++    /**
++     * [raiseCarPlayBox], but first lets a system prompt over our screen (USB access, Bluetooth
++     * pairing) be answered. It waits a while, never refuses: the box ends a session that gets no
++     * screen in 16 s, and the prompt that let the box in may still be closing.
++     */
++    fun raiseCarPlayBoxAfterPrompt() {
++        serviceScope.launch(Dispatchers.Main) {
++            val until = SystemClock.elapsedRealtime() + PROMPT_WAIT_MS
++            if (ProjectionRaiseGate.covered) AppLog.i("CarPlayBox: a prompt is open, its screen waits")
++            while (ProjectionRaiseGate.covered && SystemClock.elapsedRealtime() < until) delay(250)
++            if (carPlayBoxManagerIfMade?.isLive == true) raiseCarPlayBox()
++        }
++    }
++
+     /** Brings the box screen up the way the AA raise does: directly, over other apps, or by notification. */
+     fun raiseCarPlayBox() = raiseCarPlayScreen(CarPlayBoxActivity.intent(this), "CarPlay box")
+ 
+@@ -5007,6 +5023,7 @@ class AapService : Service() {
+     // -------------------------------------------------------------------------
+ 
+     companion object {
++        private const val PROMPT_WAIT_MS = 10_000L
+         private const val CAR_MODE_OWNER_PREFS = "car_mode_owner"
+         private const val CAR_MODE_HELD_KEY = "car-mode-held"
+ 
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/app/ProjectionRaiseGate.kt b/app/src/main/java/com/andrerinas/openheadunit/app/ProjectionRaiseGate.kt
+index 4f2441c..0889f03 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/app/ProjectionRaiseGate.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/app/ProjectionRaiseGate.kt
+@@ -21,6 +21,8 @@ object ProjectionRaiseGate {
+ 
+     @Volatile private var coveredBy: String? = null
+ 
++    val covered: Boolean get() = coveredBy != null
++
+     /** Called from each activity's onPause. Sets the cover fact when nothing explains the pause. */
+     fun onPaused(activity: Activity, owner: String, userLeft: Boolean) {
+         val covered = isCoverPause(activity, userLeft)
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSession.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSession.kt
 index e93b834..d67b9f0 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSession.kt
@@ -411,6 +473,140 @@ index ba96b04..e3101fa 100644
      fun heartbeat(): ByteArray = CarPlayBoxFrameCodec.encode(TYPE_HEARTBEAT)
  
      fun command(n: Int): ByteArray =
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/usb/UsbLauncherManager.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/usb/UsbLauncherManager.kt
+index 554777e..63de38d 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/connection/usb/UsbLauncherManager.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/connection/usb/UsbLauncherManager.kt
+@@ -773,7 +773,8 @@ class UsbLauncherManager(val service: AapService) {
+                 if (box.start(id, StandardUsbProjectionConnection(usbManager, device), raiseOnPhone = background)) {
+                     backgroundBox = null
+                     if (background) AppLog.i("CarPlayBox: box $id waits for a phone with no screen")
+-                    else service.raiseCarPlayBox()
++                    else if (userRequested) service.raiseCarPlayBox()
++                    else service.raiseCarPlayBoxAfterPrompt()
+                 }
+             }
+         }
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/HomeShadeSwipe.kt b/app/src/main/java/com/andrerinas/openheadunit/main/HomeShadeSwipe.kt
+new file mode 100644
+index 0000000..9c4e603
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/main/HomeShadeSwipe.kt
+@@ -0,0 +1,73 @@
++package com.andrerinas.openheadunit.main
++
++import android.annotation.SuppressLint
++import android.content.Context
++import android.os.Build
++import android.view.MotionEvent
++import android.view.View
++import android.view.ViewGroup
++import com.andrerinas.openheadunit.utils.AppLog
++import kotlin.math.abs
++
++/**
++ * One quick swipe down on the home screen opens the notifications. Full screen hides the status
++ * bar, so Android's own way takes two swipes from the very edge, which some units' panels miss.
++ */
++class HomeShadeSwipe(private val root: View, private val open: () -> Unit) {
++    private var downX = 0f
++    private var downY = 0f
++    private var armed = false
++    private var taken = false
++
++    enum class Verdict { PASS, OPENED, SWALLOW }
++
++    fun onTouch(ev: MotionEvent, onHome: Boolean): Verdict {
++        when (ev.actionMasked) {
++            MotionEvent.ACTION_DOWN -> {
++                downX = ev.x
++                downY = ev.y
++                taken = false
++                armed = onHome && !scrollsUnder(root, ev.rawX.toInt(), ev.rawY.toInt())
++            }
++            MotionEvent.ACTION_POINTER_DOWN -> armed = false
++            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP ->
++                if (armed && isSwipeDown(ev.x - downX, ev.y - downY, ev.eventTime - ev.downTime, root.resources.displayMetrics.density)) {
++                    armed = false
++                    taken = true
++                    open()
++                    return Verdict.OPENED
++                }
++        }
++        return if (taken) Verdict.SWALLOW else Verdict.PASS
++    }
++
++    companion object {
++        const val MIN_DP = 64f
++        /** Slower than this is a press or a drag, not a swipe. */
++        const val MAX_MS = 500L
++
++        fun isSwipeDown(dx: Float, dy: Float, elapsedMs: Long, density: Float): Boolean =
++            elapsedMs <= MAX_MS && dy >= MIN_DP * density && dy > 2 * abs(dx)
++
++        /** Whether something under the finger scrolls up and down itself, like the button column or a list widget. */
++        fun scrollsUnder(view: View, x: Int, y: Int): Boolean {
++            if (view.visibility != View.VISIBLE) return false
++            val at = IntArray(2)
++            view.getLocationOnScreen(at)
++            if (x < at[0] || y < at[1] || x >= at[0] + view.width || y >= at[1] + view.height) return false
++            if (view.canScrollVertically(1) || view.canScrollVertically(-1)) return true
++            return view is ViewGroup && (0 until view.childCount).any { scrollsUnder(view.getChildAt(it), x, y) }
++        }
++
++        /** Android has no public call for this. A unit without it only loses the shortcut. */
++        @SuppressLint("WrongConstant", "PrivateApi")
++        fun openShade(context: Context) {
++            try {
++                val name = if (Build.VERSION.SDK_INT >= 17) "expandNotificationsPanel" else "expand"
++                Class.forName("android.app.StatusBarManager").getMethod(name).invoke(context.getSystemService("statusbar"))
++            } catch (e: Exception) {
++                AppLog.w("Home: the notifications could not be opened: $e")
++            }
++        }
++    }
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/MainActivity.kt b/app/src/main/java/com/andrerinas/openheadunit/main/MainActivity.kt
+index 1c8490f..a902c49 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/main/MainActivity.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/main/MainActivity.kt
+@@ -15,6 +15,7 @@ import android.graphics.drawable.Drawable
+ import android.os.Build
+ import android.os.Bundle
+ import android.view.KeyEvent
++import android.view.MotionEvent
+ import android.view.View
+ import android.widget.FrameLayout
+ import android.widget.TextView
+@@ -1714,6 +1715,28 @@ class MainActivity : BaseActivity() {
+         }
+     }
+ 
++    private val shadeSwipe by lazy { HomeShadeSwipe(window.decorView) { HomeShadeSwipe.openShade(this) } }
++
++    private fun onHomePage(): Boolean =
++        (supportFragmentManager.findFragmentById(R.id.main_content) as? androidx.navigation.fragment.NavHostFragment)
++            ?.navController?.currentDestination?.id == R.id.homeFragment
++
++    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
++        val onHome = ev.actionMasked == MotionEvent.ACTION_DOWN && onHomePage()
++        return when (shadeSwipe.onTouch(ev, onHome)) {
++            HomeShadeSwipe.Verdict.PASS -> super.dispatchTouchEvent(ev)
++            HomeShadeSwipe.Verdict.SWALLOW -> true
++            HomeShadeSwipe.Verdict.OPENED -> {
++                // Whatever the finger landed on must not count it as a tap.
++                val cancel = MotionEvent.obtain(ev)
++                cancel.action = MotionEvent.ACTION_CANCEL
++                super.dispatchTouchEvent(cancel)
++                cancel.recycle()
++                true
++            }
++        }
++    }
++
+     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+         AppLog.i("dispatchKeyEvent: keyCode=%d, action=%d", event.keyCode, event.action)
+ 
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/CrashLog.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/CrashLog.kt
 new file mode 100644
 index 0000000..5094053
@@ -1299,6 +1495,90 @@ index cf9fce5..deec498 100644
 +        waitFor("phone") { logs.any { it.contains("phone is Android Auto") } }
 +    }
  }
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/main/HomeShadeSwipeTest.kt b/app/src/test/java/com/andrerinas/openheadunit/main/HomeShadeSwipeTest.kt
+new file mode 100644
+index 0000000..199f5e9
+--- /dev/null
++++ b/app/src/test/java/com/andrerinas/openheadunit/main/HomeShadeSwipeTest.kt
+@@ -0,0 +1,16 @@
++package com.andrerinas.openheadunit.main
++
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class HomeShadeSwipeTest {
++    private fun swipe(dx: Float, dy: Float, ms: Long = 200) = HomeShadeSwipe.isSwipeDown(dx, dy, ms, density = 1f)
++
++    @Test fun `a quick swipe down opens`() = assertTrue(swipe(10f, 80f))
++    @Test fun `a tap that slips does not`() = assertFalse(swipe(0f, 30f))
++    @Test fun `a page swipe does not`() = assertFalse(swipe(200f, 80f))
++    @Test fun `a diagonal does not`() = assertFalse(swipe(60f, 80f))
++    @Test fun `a swipe up does not`() = assertFalse(swipe(0f, -200f))
++    @Test fun `a slow drag does not`() = assertFalse(swipe(0f, 200f, ms = 900))
++}
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/main/HomeShadeSwipeTouchTest.kt b/app/src/test/java/com/andrerinas/openheadunit/main/HomeShadeSwipeTouchTest.kt
+new file mode 100644
+index 0000000..2658ce4
+--- /dev/null
++++ b/app/src/test/java/com/andrerinas/openheadunit/main/HomeShadeSwipeTouchTest.kt
+@@ -0,0 +1,56 @@
++package com.andrerinas.openheadunit.main
++
++import android.view.MotionEvent
++import android.view.View
++import android.widget.FrameLayout
++import android.widget.ScrollView
++import com.andrerinas.openheadunit.main.HomeShadeSwipe.Verdict
++import org.junit.Assert.assertEquals
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++
++/** A home screen 1000 wide with a scrolling button column in its left 100. */
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [27], application = android.app.Application::class)
++class HomeShadeSwipeTouchTest {
++    private var opened = 0
++    private val root = FrameLayout(RuntimeEnvironment.getApplication()).apply {
++        val column = ScrollView(context)
++        column.addView(View(context).apply { minimumHeight = 2000 }, 100, 2000)
++        addView(column, FrameLayout.LayoutParams(100, 600))
++        measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY))
++        layout(0, 0, 1000, 600)
++    }
++    private val swipe = HomeShadeSwipe(root) { opened++ }
++
++    private fun touch(action: Int, x: Float, y: Float, at: Long, onHome: Boolean = true): Verdict {
++        val ev = MotionEvent.obtain(1000, 1000 + at, action, x, y, 0)
++        return swipe.onTouch(ev, onHome).also { ev.recycle() }
++    }
++
++    private fun swipeDown(x: Float, onHome: Boolean = true) = listOf(
++        touch(MotionEvent.ACTION_DOWN, x, 100f, 0, onHome),
++        touch(MotionEvent.ACTION_MOVE, x, 400f, 100),
++        touch(MotionEvent.ACTION_MOVE, x, 450f, 120),
++        touch(MotionEvent.ACTION_UP, x, 450f, 150),
++    )
++
++    @Test fun `a swipe opens once and the rest of it reaches nothing`() {
++        assertEquals(listOf(Verdict.PASS, Verdict.OPENED, Verdict.SWALLOW, Verdict.SWALLOW), swipeDown(500f))
++        assertEquals(1, opened)
++        assertEquals(Verdict.PASS, touch(MotionEvent.ACTION_DOWN, 500f, 100f, 0))
++    }
++
++    @Test fun `the button column still scrolls`() {
++        assertEquals(List(4) { Verdict.PASS }, swipeDown(50f))
++        assertEquals(0, opened)
++    }
++
++    @Test fun `other screens are left alone`() {
++        swipeDown(500f, onHome = false)
++        assertEquals(0, opened)
++    }
++}
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/utils/CrashLogTest.kt b/app/src/test/java/com/andrerinas/openheadunit/utils/CrashLogTest.kt
 new file mode 100644
 index 0000000..6c8216f
