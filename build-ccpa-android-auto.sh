@@ -42,7 +42,7 @@ find "$PWD/app/build/outputs/apk/github/release" -name '*.apk'
 exit 0
 __PATCH__
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 68a31d6..44a8733 100644
+index 68a31d6..276b8b4 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -93,11 +93,11 @@ android {
@@ -55,8 +55,8 @@ index 68a31d6..44a8733 100644
          targetSdk = 36
 -        versionCode = 134
 -        versionName = "4.2.3"
-+        versionCode = 145
-+        versionName = "4.2.3-ccpa12"
++        versionCode = 146
++        versionName = "4.2.3-ccpa13"
          setProperty("archivesBaseName", "${applicationId}_${versionName}")
          testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
          multiDexEnabled = true
@@ -130,7 +130,7 @@ index 86e3635..8e4ea1d 100644
          startedActivityCount++
          if (startedActivityCount == 1) {
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt b/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
-index 1fd5a00..4089e7b 100644
+index 1fd5a00..7ecb221 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/aap/AapService.kt
 @@ -117,6 +117,7 @@ import com.andrerinas.openheadunit.location.GpsLocationService
@@ -182,7 +182,15 @@ index 1fd5a00..4089e7b 100644
      /** Brings the box screen up the way the AA raise does: directly, over other apps, or by notification. */
      fun raiseCarPlayBox() = raiseCarPlayScreen(CarPlayBoxActivity.intent(this), "CarPlay box")
  
-@@ -3962,6 +3980,8 @@ class AapService : Service() {
+@@ -454,6 +472,7 @@ class AapService : Service() {
+             if (key == Settings.KEY_MEDIA_VOLUME_OFFSET || key == Settings.KEY_ASSISTANT_VOLUME_OFFSET || key == Settings.KEY_NAVIGATION_VOLUME_OFFSET) {
+                 serviceScope.launch(Dispatchers.Main) {
+                     commManager.updateAudioGains()
++                    carPlayBoxManagerIfMade?.updateAudioGains()
+                 }
+             }
+ 
+@@ -3962,6 +3981,8 @@ class AapService : Service() {
          if (carPlayBoxLazy.isInitialized()) {
              carPlayBoxLazy.value.stop("service ending")
              if (commManager.boxKeys === carPlayBoxLazy.value) commManager.boxKeys = null
@@ -191,7 +199,7 @@ index 1fd5a00..4089e7b 100644
          }
          if (carPlayNativeLazy.isInitialized()) carPlayNativeLazy.value?.stop("service ending")
          if (carPlayWirelessLazy.isInitialized()) carPlayWirelessLazy.value?.stopAll()
-@@ -5007,6 +5027,7 @@ class AapService : Service() {
+@@ -5007,6 +5028,7 @@ class AapService : Service() {
      // -------------------------------------------------------------------------
  
      companion object {
@@ -199,7 +207,7 @@ index 1fd5a00..4089e7b 100644
          private const val CAR_MODE_OWNER_PREFS = "car_mode_owner"
          private const val CAR_MODE_HELD_KEY = "car-mode-held"
  
-@@ -5054,6 +5075,9 @@ class AapService : Service() {
+@@ -5054,6 +5076,9 @@ class AapService : Service() {
           */
          val scanningState = MutableStateFlow(false)
  
@@ -455,7 +463,7 @@ index e93b834..d72371a 100644
      }
  
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt
-index 668c10a..88d6bd3 100644
+index 668c10a..6b516fc 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt
 @@ -33,6 +33,10 @@ class CarPlayBoxManager(
@@ -559,10 +567,12 @@ index 668c10a..88d6bd3 100644
              if (!live) tickJob?.cancel()
              feed(Event.Started)
          }
-@@ -161,7 +204,15 @@ class CarPlayBoxManager(
+@@ -161,7 +204,17 @@ class CarPlayBoxManager(
          boxUserExited = false
      }
  
++    fun updateAudioGains() = audioSink.updateGains()
++
 +    /** The user left the picture with the phone still on. */
 +    fun onPictureLeft() { pictureLeft = true }
 +
@@ -575,7 +585,7 @@ index 668c10a..88d6bd3 100644
          AppLog.i("CarPlayBox: surface ready ${width}x$height")
          keyframeReason = "surface ready"
          feed(Event.SurfaceReady)
-@@ -185,19 +236,55 @@ class CarPlayBoxManager(
+@@ -185,19 +238,55 @@ class CarPlayBoxManager(
          feed(Event.DecoderAskedKeyframe)
      }
  
@@ -634,7 +644,7 @@ index 668c10a..88d6bd3 100644
                  if (n < 0) {
                      if (!conn.isConnected) break
                      try { Thread.sleep(20) } catch (_: InterruptedException) { break }
-@@ -224,15 +311,27 @@ class CarPlayBoxManager(
+@@ -224,15 +313,27 @@ class CarPlayBoxManager(
          } catch (e: Exception) {
              if (connection === conn) AppLog.e("CarPlayBox: read failed: ${e.message}")
          }
@@ -664,7 +674,7 @@ index 668c10a..88d6bd3 100644
              CarPlayBoxMessages.TYPE_UNPLUGGED -> feed(Event.PhoneGone)
              CarPlayBoxMessages.TYPE_SOFTWARE_VERSION ->
                  feed(Event.VersionSeen(CarPlayBoxMessages.parseSoftwareVersion(frame.payload)))
-@@ -240,6 +339,12 @@ class CarPlayBoxManager(
+@@ -240,6 +341,12 @@ class CarPlayBoxManager(
                  val name = CarPlayBoxMessages.parseBoxName(frame.payload) ?: return
                  AppLog.i("CarPlayBox: box Bluetooth name $name")
                  boxBtNameFlow.value = name
@@ -677,7 +687,7 @@ index 668c10a..88d6bd3 100644
              }
              CarPlayBoxMessages.TYPE_COMMAND -> {
                  val n = CarPlayBoxMessages.parseCommand(frame.payload) ?: return
-@@ -269,7 +374,10 @@ class CarPlayBoxManager(
+@@ -269,7 +376,10 @@ class CarPlayBoxManager(
  
      private fun handleAudio(payload: ByteArray) {
          val header = CarPlayBoxMessages.parseAudio(payload) ?: return
@@ -689,7 +699,7 @@ index 668c10a..88d6bd3 100644
          val channel = CarPlayBoxAudioRouting.channelFor(header.decodeType, header.audioType) ?: return
          val format = CarPlayBoxAudioFormat.forDecodeType(header.decodeType) ?: return
          if (audioDecodeTypes[channel] != header.decodeType) {
-@@ -304,7 +412,13 @@ class CarPlayBoxManager(
+@@ -304,7 +414,13 @@ class CarPlayBoxManager(
                  val wMm = CarPlayDpiPolicy.physicalMm(w, dpi)
                  val hMm = CarPlayDpiPolicy.physicalMm(h, dpi)
                  AppLog.i("CarPlayBox: screen size ${w}x$h at $dpi dpi, sending ${wMm}x$hMm mm")
@@ -704,7 +714,7 @@ index 668c10a..88d6bd3 100644
                  send(CarPlayBoxMessages.command(CarPlayBoxMessages.CMD_MIC_CAR))
                  send(CarPlayBoxMessages.command(CarPlayBoxMessages.CMD_AUDIO_OVER_USB))
              }
-@@ -316,6 +430,18 @@ class CarPlayBoxManager(
+@@ -316,6 +432,18 @@ class CarPlayBoxManager(
                  AppLog.i("CarPlayBox: keyframe requested ($keyframeReason)")
                  send(CarPlayBoxMessages.command(CarPlayBoxMessages.CMD_KEYFRAME))
              }
@@ -723,7 +733,7 @@ index 668c10a..88d6bd3 100644
              Action.MicOn -> if (!micOn) {
                  micOn = true
                  AppLog.i("CarPlayBox: microphone on")
-@@ -328,6 +454,7 @@ class CarPlayBoxManager(
+@@ -328,6 +456,7 @@ class CarPlayBoxManager(
              }
              Action.RequestHostUi -> {
                  AppLog.i("CarPlayBox: box requested host UI (OEM icon tapped)")
@@ -731,7 +741,7 @@ index 668c10a..88d6bd3 100644
                  hostUiRequestsFlow.value = hostUiRequestsFlow.value + 1
              }
              Action.RaiseScreen -> screenRaisesFlow.value = screenRaisesFlow.value + 1
-@@ -346,6 +473,7 @@ class CarPlayBoxManager(
+@@ -346,6 +475,7 @@ class CarPlayBoxManager(
              for (chunk in CarPlayBoxFrameCodec.chunks(frame)) {
                  if (conn.sendBlocking(chunk, chunk.size, WRITE_TIMEOUT_MS) < 0) {
                      AppLog.w("CarPlayBox: write failed")
@@ -739,7 +749,7 @@ index 668c10a..88d6bd3 100644
                      return
                  }
              }
-@@ -354,5 +482,6 @@ class CarPlayBoxManager(
+@@ -354,5 +484,6 @@ class CarPlayBoxManager(
  
      private companion object {
          const val WRITE_TIMEOUT_MS = 2000
@@ -867,7 +877,7 @@ index 87fb16e..9c671f6 100644
  
      /** What a tap on a box row in the USB list does. It never asks for the Android Auto switch. */
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxSinks.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxSinks.kt
-index 7defb7d..546ac28 100644
+index 7defb7d..064ba77 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxSinks.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxSinks.kt
 @@ -5,6 +5,7 @@ import android.media.AudioAttributes
@@ -878,7 +888,7 @@ index 7defb7d..546ac28 100644
  import com.andrerinas.openheadunit.aap.protocol.AudioConfigs
  import com.andrerinas.openheadunit.aap.protocol.Channel
  import com.andrerinas.openheadunit.decoder.audio.AudioDecoder
-@@ -28,6 +29,10 @@ interface BoxAudioSink {
+@@ -28,6 +29,12 @@ interface BoxAudioSink {
      fun open()
      fun configure(channel: Int, format: CarPlayBoxAudioFormat.Format)
      fun write(channel: Int, buf: ByteArray, off: Int, len: Int)
@@ -886,10 +896,12 @@ index 7defb7d..546ac28 100644
 +    fun command(n: Int) = Unit
 +    /** Called when another player on the unit takes the sound for good while the phone's music plays. */
 +    fun onMusicTakenOver(callback: () -> Unit) = Unit
++    /** Applies the saved loudness to what is playing now. */
++    fun updateGains() = Unit
      fun close()
  }
  
-@@ -74,6 +79,7 @@ interface BoxAudioFocus {
+@@ -74,6 +81,7 @@ interface BoxAudioFocus {
      /** [carUsage] non-null asks with that usage instead of the one [stream] maps to. */
      fun request(stream: Int, focusGain: Int, carUsage: AudioRoutingPolicy.CarUsage? = null)
      fun abandon()
@@ -897,7 +909,7 @@ index 7defb7d..546ac28 100644
  }
  
  object NoOpBoxAudioFocus : BoxAudioFocus {
-@@ -91,7 +97,19 @@ class AndroidBoxAudioFocus(context: Context) : BoxAudioFocus {
+@@ -91,7 +99,19 @@ class AndroidBoxAudioFocus(context: Context) : BoxAudioFocus {
      private val lock = Any()
      private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
          AppLog.i("CarPlayAudioFocus: focus change=$change")
@@ -917,7 +929,7 @@ index 7defb7d..546ac28 100644
      private var activeRequest: Any? = null // AudioFocusRequest on API 26+
      private var activeStream: Int? = null
      private var activeGain: Int? = null
-@@ -155,10 +173,65 @@ class AudioDecoderBoxSink(
+@@ -155,34 +175,102 @@ class AudioDecoderBoxSink(
      private val audioDecoder: AudioDecoder,
      private val settings: Settings,
      private val focus: BoxAudioFocus = NoOpBoxAudioFocus,
@@ -949,9 +961,11 @@ index 7defb7d..546ac28 100644
 +            else -> return
 +        }
 +        synchronized(soundLock) {
-+            // The next write then counts as a start, however soon it comes.
-+            lastWriteAt.remove(channel)
-+            if (!starts && sounding.remove(channel)) updateFocus()
++            val stopped = !starts && sounding.remove(channel)
++            // The next write then counts as a start, however soon it comes. Not after a stop that only
++            // follows the radio taking over: the last of the music would take the sound straight back.
++            if (starts || stopped) lastWriteAt.remove(channel)
++            if (stopped) updateFocus()
 +        }
 +    }
 +
@@ -983,19 +997,50 @@ index 7defb7d..546ac28 100644
      override fun open() {
          if (!settings.enableAudioSink) return
          session = audioDecoder.openSession(AudioDecoder.PlaybackCallbacks())
-@@ -170,7 +243,10 @@ class AudioDecoderBoxSink(
+     }
+ 
++    private fun gainFor(channel: Int): Float {
++        val offset = when (channel) {
++            Channel.ID_AUD -> settings.mediaVolumeOffset
++            Channel.ID_AU1 -> settings.guidanceVolumeOffset
++            Channel.ID_AU2 -> settings.systemVolumeOffset
++            else -> 0
++        }
++        return (1.0f + (offset / 100.0f)).coerceIn(0.0f, 2.5f)
++    }
++
++    override fun updateGains() {
++        val s = session ?: return
++        for (channel in listOf(Channel.ID_AUD, Channel.ID_AU1, Channel.ID_AU2)) audioDecoder.setGain(channel, gainFor(channel), s)
++    }
++
+     override fun configure(channel: Int, format: CarPlayBoxAudioFormat.Format) {
+         if (!settings.enableAudioSink) return
+         val s = session ?: return
          // Car usages replace the stream choices; see AudioRoutingPolicy. Null keeps the streams.
          val carUsage = if (settings.usesCarAudioUsages) AudioRoutingPolicy.carOutput(channel) else null
          val stream = carUsage?.legacyStream ?: AudioConfigs.stream(channel, settings)
 -        focus.request(stream, focusGainFor(channel), carUsage)
+-        val offset = when (channel) {
+-            Channel.ID_AUD -> settings.mediaVolumeOffset
+-            Channel.ID_AU1 -> settings.guidanceVolumeOffset
+-            Channel.ID_AU2 -> settings.systemVolumeOffset
+-            else -> 0
 +        synchronized(soundLock) {
 +            outputs[channel] = stream to carUsage
 +            startSounding(channel)
-+        }
-         val offset = when (channel) {
-             Channel.ID_AUD -> settings.mediaVolumeOffset
-             Channel.ID_AU1 -> settings.guidanceVolumeOffset
-@@ -196,19 +272,41 @@ class AudioDecoderBoxSink(
+         }
+-        val gain = (1.0f + (offset / 100.0f)).coerceIn(0.0f, 2.5f)
+         audioDecoder.stop(channel, s)
+         audioDecoder.start(
+             channel, stream, format.sampleRate, 16, format.channels,
+             isAac = format.isAac,
+-            gain = gain,
++            gain = gainFor(channel),
+             audioLatencyMultiplier = settings.audioLatencyMultiplier,
+             audioQueueCapacity = settings.audioQueueCapacity,
+             attachHwDspEqualizer = settings.attachHwDspEqualizer,
+@@ -196,19 +284,41 @@ class AudioDecoderBoxSink(
      override fun write(channel: Int, buf: ByteArray, off: Int, len: Int) {
          if (!settings.enableAudioSink) return
          val s = session ?: return
@@ -2954,7 +2999,7 @@ index 94b3765..567c84b 100644
 +    <bool name="settings_rail_always_open">false</bool>
  </resources>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index 6b2af96..bebc716 100644
+index 6b2af96..9008f6a 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
 @@ -9,7 +9,7 @@
@@ -3037,6 +3082,17 @@ index 6b2af96..bebc716 100644
      <string name="pref_enable_car_launcher_summary">Open the app from the Home button.</string>
      <string name="pref_enable_car_launcher_help">Registers Open Headunit as a Home screen app, so it opens when the car or headunit Home button is pressed.</string>
      <string name="pref_set_default_launcher_title">Default Home App</string>
+@@ -1067,8 +1075,8 @@
+     <string name="attach_hw_dsp_equalizer">Hardware DSP Equalizer Trigger</string>
+     <string name="attach_hw_dsp_equalizer_description">Attaches a dummy Equalizer effect to the audio session to force hardware DSP routing on specific headunits. Keep disabled if using ViPER4Android / ViperFX or if sound is muffled on older Android versions.</string>
+     <string name="attach_hw_dsp_equalizer_summary">Attach a dummy Equalizer to force hardware DSP routing on some units.</string>
+-    <string name="audio_volume_offset">Audio Volume Offset</string>
+-    <string name="audio_volume_offset_help" formatted="false">Sets the loudness of three Android Auto sound streams on this unit: media, navigation guidance and system sounds. Each goes from 0% to 200%. 100% plays a stream as the phone sends it. Use it to balance navigation against music.</string>
++    <string name="audio_volume_offset">Loudness of phone sound</string>
++    <string name="audio_volume_offset_help" formatted="false">Sets how loud the phone\'s media, navigation and system sounds play on this unit, each from 0% to 250%. 100% plays them as the phone sends them. Raise media if the phone is quieter than the radio. Very high values can distort.</string>
+     <string name="microphone_settings">Microphone Settings</string>
+     <string name="use_head_unit_microphone">Head unit microphone</string>
+     <string name="use_head_unit_microphone_description">On: Android Auto hears this device\'s microphone. Off: this device never records and the phone uses its own microphone, or a headset or intercom paired to the phone, so the voice assistant still works. Needs Android 11 or newer on the phone.</string>
 @@ -1774,10 +1782,13 @@
      <string name="hotspot_qr_description">Wireless Helper Configuration QR Code</string>
      <string name="scan_with_wireless_helper">Scan this QR Code using the QR Scanner in Wireless Helper on your phone.</string>
@@ -3168,7 +3224,7 @@ index 44f0061..e2f5f0a 100644
      @Test
      fun `nothing chosen sends no addressed copy`() {
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/AudioDecoderBoxSinkTest.kt b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/AudioDecoderBoxSinkTest.kt
-index b286e71..978ad8b 100644
+index b286e71..d44687f 100644
 --- a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/AudioDecoderBoxSinkTest.kt
 +++ b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/AudioDecoderBoxSinkTest.kt
 @@ -27,6 +27,8 @@ class AudioDecoderBoxSinkTest {
@@ -3220,7 +3276,7 @@ index b286e71..978ad8b 100644
              ),
              focus.requests,
          )
-@@ -102,6 +105,72 @@ class AudioDecoderBoxSinkTest {
+@@ -102,6 +105,100 @@ class AudioDecoderBoxSinkTest {
          )
      }
  
@@ -3278,6 +3334,22 @@ index b286e71..978ad8b 100644
 +    }
 +
 +    @Test
++    fun theBoxSayingMusicStoppedAfterATakeOverDoesNotTakeTheRadioBack() {
++        val focus = FakeFocus()
++        val sink = openSink(focus)
++        sink.configure(Channel.ID_AUD, CarPlayBoxAudioFormat.Format(48_000, 2))
++        sink.sound(Channel.ID_AUD)
++        focus.lost!!.invoke()
++        now += 100
++        sink.command(11)
++        sink.sound(Channel.ID_AUD)
++        assertEquals(1, focus.requests.size)
++        sink.command(10)
++        sink.sound(Channel.ID_AUD)
++        assertEquals(2, focus.requests.size)
++    }
++
++    @Test
 +    fun aTakeOverWhileThePhoneIsQuietPausesNothing() {
 +        val focus = FakeFocus()
 +        val sink = openSink(focus)
@@ -3288,6 +3360,18 @@ index b286e71..978ad8b 100644
 +        now += AudioDecoderBoxSink.RESUME_GAP_MS
 +        focus.lost!!.invoke()
 +        assertEquals(0, pauses)
++    }
++
++    @Test
++    fun savedLoudnessReachesTheMusicThatIsPlaying() {
++        val settings = Settings(RuntimeEnvironment.getApplication()).apply { enableAudioSink = true }
++        val decoder = mock(AudioDecoder::class.java)
++        val session = AudioDecoder().captureSession()
++        `when`(decoder.openSession(org.mockito.ArgumentMatchers.any() ?: AudioDecoder.PlaybackCallbacks())).thenReturn(session)
++        val sink = AudioDecoderBoxSink(decoder, settings, FakeFocus()).apply { open() }
++        settings.mediaVolumeOffset = 80
++        sink.updateGains()
++        verify(decoder).setGain(Channel.ID_AUD, 1.8f, session)
 +    }
 +
      @Test

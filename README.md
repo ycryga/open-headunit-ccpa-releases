@@ -19,6 +19,8 @@ If the phone does not connect, the waiting screen lists each step the dongle rep
 
 On the home screen, one quick swipe down opens the notifications.
 
+If the phone is quieter than the radio, raise **Media** in Settings > Sound > **Loudness of phone sound**.
+
 ## If it closes by itself
 Copy `Android/data/com.andrerinas.headunitrevived.ccpa/files/crash-log.txt` off the unit with a file manager. It records starts, screens, free memory and crashes, plus the app's own recent log lines, so read it before sharing.
 
