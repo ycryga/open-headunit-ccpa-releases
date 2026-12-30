@@ -17,6 +17,8 @@ The app sets the dongle's Wi-Fi to channel 36 (5 GHz). On 2.4 GHz the phone pair
 
 If the phone does not connect, the waiting screen lists each step the dongle reports. The last line shows where it stopped.
 
+To change phones without unplugging the dongle, tap **Choose phone** on the home screen or the waiting screen. It lists the phones the dongle knows. The same list has **Pair a new phone** and **Forget a phone**. Not yet tried in a car.
+
 On the home screen, one quick swipe down opens the notifications. As the home app, its side bar holds up to three of your own apps: tap **Add app**, and press and hold one to change or remove it.
 
 In Settings > Appearance, **"Add app" buttons on the home screen** hides the empty buttons and keeps your apps, and **Boxes behind the home screen apps** makes the boxes around your apps see-through or removes them. **Panel opacity**, under Customization, does the same for the whole home screen.
@@ -33,6 +35,9 @@ If the phone is quieter than the radio, raise **Media** in Settings > Sound > **
 
 ## If it closes by itself
 Copy `Android/data/com.andrerinas.headunitrevived.ccpa/files/crash-log.txt` off the unit with a file manager. It records starts, screens, free memory and crashes, plus the app's own recent log lines, so read it before sharing.
+
+## Report a problem
+**Report a problem**, in Settings under Info, shows a code to scan with your phone. It opens a filled-in issue here for you to complete and send. Issues are public. The report holds the app version, the unit's model and where the app last crashed, but no logs or phone names.
 
 This build is for 32-bit ARM units (armeabi-v7a) only.
 

@@ -42,7 +42,7 @@ find "$PWD/app/build/outputs/apk/github/release" -name '*.apk'
 exit 0
 __PATCH__
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 68a31d6..e0ee0ba 100644
+index 68a31d6..8f367fb 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -93,11 +93,11 @@ android {
@@ -55,8 +55,8 @@ index 68a31d6..e0ee0ba 100644
          targetSdk = 36
 -        versionCode = 134
 -        versionName = "4.2.3"
-+        versionCode = 153
-+        versionName = "4.2.3-ccpa20"
++        versionCode = 154
++        versionName = "4.2.3-ccpa21"
          setProperty("archivesBaseName", "${applicationId}_${versionName}")
          testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
          multiDexEnabled = true
@@ -274,10 +274,17 @@ index dec4a87..3c8a61c 100644
                  AppLog.i("$name: OEM return -> OEM launcher (keeping CarPlay alive)")
                  try {
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxActivity.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxActivity.kt
-index 1fc4061..429de3b 100644
+index 1fc4061..9f19e26 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxActivity.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxActivity.kt
-@@ -10,6 +10,7 @@ import android.widget.TextView
+@@ -1,5 +1,6 @@
+ package com.andrerinas.openheadunit.connection.carplaybox
+ 
++import android.app.Dialog
+ import android.content.Context
+ import android.content.Intent
+ import android.os.Bundle
+@@ -10,17 +11,22 @@ import android.widget.TextView
  import androidx.activity.OnBackPressedCallback
  import androidx.lifecycle.lifecycleScope
  import com.andrerinas.openheadunit.App
@@ -285,7 +292,22 @@ index 1fc4061..429de3b 100644
  import com.andrerinas.openheadunit.R
  import com.andrerinas.openheadunit.aap.AapService
  import com.andrerinas.openheadunit.connection.CarPlayScreenActivity
-@@ -36,6 +37,12 @@ class CarPlayBoxActivity : CarPlayScreenActivity() {
+ import com.andrerinas.openheadunit.input.TouchCoordinateMapper
++import com.andrerinas.openheadunit.main.HomeThemePolicy
+ import com.andrerinas.openheadunit.utils.AppLog
++import com.andrerinas.openheadunit.utils.HomeUiHelper
+ import kotlinx.coroutines.flow.combine
+ import kotlinx.coroutines.launch
+ 
+ /** Shows a CarPlay box session full screen. It follows the box session, never the Android Auto state. */
+ class CarPlayBoxActivity : CarPlayScreenActivity() {
+ 
++    private var phonesDialog: Dialog? = null
++
+     private val manager: CarPlayBoxManager? get() = AapService.instance?.carPlayBoxManager
+ 
+     override fun onCreate(savedInstanceState: Bundle?) {
+@@ -36,6 +42,12 @@ class CarPlayBoxActivity : CarPlayScreenActivity() {
  
          onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
              override fun handleOnBackPressed() {
@@ -298,7 +320,7 @@ index 1fc4061..429de3b 100644
                  manager?.stop("user exit")
                  finish()
              }
-@@ -64,6 +71,12 @@ class CarPlayBoxActivity : CarPlayScreenActivity() {
+@@ -64,10 +76,20 @@ class CarPlayBoxActivity : CarPlayScreenActivity() {
          val waitOverlay = findViewById<View>(R.id.carplay_loading_overlay)
          val waitText = findViewById<TextView>(R.id.carplay_loading_text)
          val waitBtName = findViewById<TextView>(R.id.carplay_loading_bt_name)
@@ -311,7 +333,26 @@ index 1fc4061..429de3b 100644
          findViewById<View>(R.id.carplay_loading_cancel).setOnClickListener {
              manager?.stop("user exit")
              finish()
-@@ -88,6 +101,8 @@ class CarPlayBoxActivity : CarPlayScreenActivity() {
+         }
++        findViewById<View>(R.id.carplay_loading_choose_phone).setOnClickListener {
++            phonesDialog?.dismiss()
++            CarPlayBoxPhonesDialog(this, box, HomeUiHelper.palette(this, HomeThemePolicy.Mode.DARK)) { phonesDialog = it }.show()
++        }
+         lifecycleScope.launch {
+             combine(box.state, box.videoSize, box.boxBtName) { phase, size, name ->
+                 val panel = CarPlayBoxLinkSession.waitPanel(phase, size != null)
+@@ -82,12 +104,19 @@ class CarPlayBoxActivity : CarPlayScreenActivity() {
+         }
+     }
+ 
++    override fun onDestroy() {
++        phonesDialog?.dismiss()
++        super.onDestroy()
++    }
++
+     override fun currentVideoSize(): Pair<Int, Int>? = manager?.videoSize?.value
+ 
+     override fun onSurfaceReady(width: Int, height: Int) {
          manager?.onSurfaceReady(width, height)
      }
  
@@ -321,10 +362,10 @@ index 1fc4061..429de3b 100644
          manager?.stop("oem exit")
      }
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSession.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSession.kt
-index e93b834..cf6dade 100644
+index e93b834..27d83a5 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSession.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSession.kt
-@@ -10,10 +10,30 @@ object CarPlayBoxLinkSession {
+@@ -10,10 +10,36 @@ object CarPlayBoxLinkSession {
      const val HEARTBEAT_MS = 2000L
      const val OPEN_RETRY_MS = 1000L
      const val KEYFRAME_MIN_MS = 1000L
@@ -345,6 +386,12 @@ index e93b834..cf6dade 100644
 +    const val MAX_REOPENS = 3
 +    /** After a round that reached no phone; the gap leaves room to connect from the phone by hand. */
 +    const val WIFI_CONNECT_AGAIN_MS = 10000L
++    /** How long a phone the user picked is asked for before the box looks for any phone again. */
++    const val CHOSEN_PHONE_MS = 60000L
++    /** The picked phone is called even when the box never reports that the one before it left. */
++    const val SWITCH_LIMIT_MS = 8000L
++    /** The box is left alone this long, so that a new phone can pair with it. */
++    const val PAIR_QUIET_MS = 120000L
 +    const val BOX_CMD_SEARCH_FOUND = 1004
 +    const val BOX_CMD_SEARCH_FAILED = 1005
      const val BOX_CMD_REQUEST_HOST_UI = 3
@@ -355,10 +402,11 @@ index e93b834..cf6dade 100644
      const val BOX_CMD_MIC_ON = 7
      const val BOX_CMD_MIC_OFF = 8
  
-@@ -43,6 +63,14 @@ object CarPlayBoxLinkSession {
+@@ -43,13 +69,30 @@ object CarPlayBoxLinkSession {
          val micHeld: Boolean = false,
          /** When a background session asked for its screen; the no-screen limit counts from here. */
          val raisedAt: Long = NEVER,
+-    )
 +        /** The user's platform includes Android Auto, so the box is set up to offer it. */
 +        val androidAuto: Boolean = false,
 +        /** The phone on the box runs Android Auto, not CarPlay. */
@@ -367,10 +415,17 @@ index e93b834..cf6dade 100644
 +        val androidAutoSetupAt: Long = NEVER,
 +        /** When to ask the box to look for the phone; [NEVER] when nothing is due. */
 +        val wifiConnectAt: Long = NEVER,
-     )
++        /** The phone the user picked, called instead of any other until [chosenUntil]. */
++        val chosenPhone: String? = null,
++        val chosenUntil: Long = NEVER,
++        /** No search before this: a new phone is being paired. */
++        val quietUntil: Long = NEVER,
++    ) {
++        val hasPhone: Boolean get() = (phase as? Phase.Linked)?.phoneConnected == true
++    }
  
      sealed class Event {
-@@ -50,6 +78,8 @@ object CarPlayBoxLinkSession {
+         object Started : Event()
          object Tick : Event()
          object OpenEchoed : Event()
          data class VersionSeen(val version: String) : Event()
@@ -379,17 +434,30 @@ index e93b834..cf6dade 100644
          object PhoneConnected : Event()
          object PhoneGone : Event()
          object FrameSeen : Event()
-@@ -66,6 +96,9 @@ object CarPlayBoxLinkSession {
+@@ -57,6 +100,9 @@ object CarPlayBoxLinkSession {
+         object DecoderAskedKeyframe : Event()
+         data class BoxCommand(val n: Int) : Event()
+         data class StreamEnded(val reason: String) : Event()
++        data class ChoosePhone(val address: String) : Event()
++        object PairNewPhone : Event()
++        data class ForgetPhone(val address: String, val isConnected: Boolean) : Event()
+         object UserExit : Event()
+     }
+ 
+@@ -66,6 +112,12 @@ object CarPlayBoxLinkSession {
          object SendInit : Action()
          object SendOpen : Action()
          object SendKeyframeRequest : Action()
 +        /** SendFile for the Android work mode, then Command 1000. */
 +        object SendAndroidAutoSetup : Action()
 +        object SendWifiConnect : Action()
++        data class ConnectPhone(val address: String) : Action()
++        object DisconnectPhone : Action()
++        data class ForgetPhone(val address: String) : Action()
          object MicOn : Action()
          object MicOff : Action()
          object RequestHostUi : Action()
-@@ -90,6 +123,10 @@ object CarPlayBoxLinkSession {
+@@ -90,6 +142,10 @@ object CarPlayBoxLinkSession {
          else -> false
      }
  
@@ -400,7 +468,7 @@ index e93b834..cf6dade 100644
      enum class WaitPanel { PLUG_PHONE, CONNECTING, NONE }
  
      /** What covers the box screen until the phone's first picture, so the screen is never blank. */
-@@ -112,18 +149,27 @@ object CarPlayBoxLinkSession {
+@@ -112,18 +168,27 @@ object CarPlayBoxLinkSession {
                      phase = Phase.Opening,
                      nextHeartbeatAt = nowMs + HEARTBEAT_MS,
                      nextOpenAt = nowMs + OPEN_RETRY_MS,
@@ -432,16 +500,19 @@ index e93b834..cf6dade 100644
              Event.PhoneConnected -> Result(
                  state.copy(
                      phase = Phase.Linked(true),
-@@ -133,6 +179,8 @@ object CarPlayBoxLinkSession {
+@@ -133,6 +198,11 @@ object CarPlayBoxLinkSession {
                      raiseOnPhone = false,
                      micHeld = false,
                      raisedAt = if (state.raiseOnPhone) nowMs else state.raisedAt,
 +                    androidAutoSetupAt = NEVER,
-+                    wifiConnectAt = NEVER,
++                    // The box may name the old phone once more while it is being sent away.
++                    wifiConnectAt = if (state.hasPhone) state.wifiConnectAt else NEVER,
++                    chosenPhone = state.chosenPhone.takeIf { state.hasPhone },
++                    quietUntil = if (state.hasPhone) state.quietUntil else NEVER,
                  ),
                  listOfNotNull(
                      Action.Log("phone connected"),
-@@ -144,8 +192,11 @@ object CarPlayBoxLinkSession {
+@@ -144,8 +214,15 @@ object CarPlayBoxLinkSession {
                  val linked = state.phase as? Phase.Linked
                  if (linked == null || !linked.phoneConnected) Result(state, emptyList())
                  else Result(
@@ -449,13 +520,17 @@ index e93b834..cf6dade 100644
 -                    listOf(Action.Log("phone gone"), Action.ClearPicture),
 +                    state.copy(
 +                        phase = Phase.Linked(false), phoneWasGone = true, awaitingLink = false,
-+                        wifiConnectAt = if (state.androidAuto) nowMs + WIFI_RECONNECT_DELAY_MS else NEVER,
++                        wifiConnectAt = when {
++                            nowMs < state.quietUntil -> state.quietUntil
++                            state.androidAuto || state.chosenPhone != null -> nowMs + WIFI_RECONNECT_DELAY_MS
++                            else -> NEVER
++                        },
 +                    ),
 +                    listOf(Action.Log("phone gone"), Action.MicOff, Action.ClearPicture),
                  )
              }
              Event.FrameSeen -> Result(state.copy(awaitingLink = false), emptyList())
-@@ -154,10 +205,16 @@ object CarPlayBoxLinkSession {
+@@ -154,12 +231,35 @@ object CarPlayBoxLinkSession {
              is Event.BoxCommand -> when (event.n) {
                  BOX_CMD_LINK_UP -> Result(state.copy(awaitingLink = false), emptyList())
                  BOX_CMD_REQUEST_HOST_UI -> Result(state, listOf(Action.RequestHostUi))
@@ -466,15 +541,34 @@ index e93b834..cf6dade 100644
 -                BOX_CMD_MIC_OFF -> Result(state.copy(micHeld = false), listOf(Action.MicOff))
 +                // The box also reports the end of a round whose phone did connect; nothing is due then.
 +                BOX_CMD_SEARCH_FOUND, BOX_CMD_SEARCH_FAILED -> Result(
-+                    if (state.wifiConnectAt == NEVER) state
++                    if (state.wifiConnectAt == NEVER || nowMs < state.quietUntil) state
 +                    else state.copy(wifiConnectAt = minOf(state.wifiConnectAt, nowMs + WIFI_CONNECT_AGAIN_MS)),
 +                    emptyList(),
 +                )
 +                BOX_CMD_MIC_OFF, BOX_CMD_RECORD_STOP -> Result(state.copy(micHeld = false), listOf(Action.MicOff))
                  else -> Result(state, emptyList())
              }
++            is Event.ChoosePhone -> Result(
++                state.copy(
++                    chosenPhone = event.address, chosenUntil = nowMs + CHOSEN_PHONE_MS, quietUntil = NEVER,
++                    wifiConnectAt = nowMs + if (state.hasPhone) SWITCH_LIMIT_MS else WIFI_CONNECT_REPEAT_MS,
++                ),
++                listOf(if (state.hasPhone) Action.DisconnectPhone else Action.ConnectPhone(event.address)),
++            )
++            Event.PairNewPhone -> Result(
++                state.copy(
++                    chosenPhone = null, quietUntil = nowMs + PAIR_QUIET_MS, wifiConnectAt = nowMs + PAIR_QUIET_MS,
++                ),
++                listOfNotNull(Action.DisconnectPhone.takeIf { state.hasPhone }),
++            )
++            is Event.ForgetPhone -> Result(
++                state.copy(chosenPhone = state.chosenPhone.takeIf { it != event.address }),
++                listOfNotNull(Action.DisconnectPhone.takeIf { event.isConnected }, Action.ForgetPhone(event.address)),
++            )
              is Event.StreamEnded -> end(state, event.reason)
-@@ -182,12 +239,24 @@ object CarPlayBoxLinkSession {
+             Event.UserExit -> end(state, "user exit")
+         }
+@@ -182,12 +282,33 @@ object CarPlayBoxLinkSession {
              actions.add(Action.SendOpen)
              next = next.copy(nextOpenAt = nowMs + OPEN_RETRY_MS)
          }
@@ -483,8 +577,17 @@ index e93b834..cf6dade 100644
 +            next = androidAutoSent(next, nowMs)
 +        }
 +        if (next.wifiConnectAt != NEVER && nowMs >= next.wifiConnectAt) {
-+            actions.add(Action.SendWifiConnect)
-+            next = next.copy(wifiConnectAt = nowMs + WIFI_CONNECT_REPEAT_MS)
++            val chosen = next.chosenPhone?.takeIf { nowMs < next.chosenUntil }
++            next = next.copy(chosenPhone = chosen, wifiConnectAt = nowMs + WIFI_CONNECT_REPEAT_MS)
++            when {
++                chosen != null -> {
++                    actions.add(Action.ConnectPhone(chosen))
++                    // Called once here: the phone that is on may already be the picked one.
++                    if (next.hasPhone) next = next.copy(wifiConnectAt = NEVER)
++                }
++                next.androidAuto && !next.hasPhone -> actions.add(Action.SendWifiConnect)
++                else -> next = next.copy(wifiConnectAt = NEVER)
++            }
 +        }
          return Result(next, actions)
      }
@@ -501,7 +604,7 @@ index e93b834..cf6dade 100644
      }
  
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt
-index 668c10a..9853ca7 100644
+index 668c10a..82739f0 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManager.kt
 @@ -8,6 +8,7 @@ import com.andrerinas.openheadunit.connection.carplaybox.CarPlayBoxLinkSession.A
@@ -557,10 +660,39 @@ index 668c10a..9853ca7 100644
  
      private val phaseFlow = MutableStateFlow<Phase>(Phase.Idle)
      val state: StateFlow<Phase> get() = phaseFlow
-@@ -60,6 +82,16 @@ class CarPlayBoxManager(
+@@ -60,6 +82,45 @@ class CarPlayBoxManager(
      private val boxBtNameFlow = MutableStateFlow<String?>(null)
      /** The name a wireless box shows to phones over Bluetooth, once the box has sent it. */
      val boxBtName: StateFlow<String?> get() = boxBtNameFlow
++    /** The phones the box knows, once it has sent them. */
++    @Volatile var phones: List<CarPlayBoxMessages.Phone> = emptyList()
++        private set
++    @Volatile private var phoneAddress: String? = null
++    /** The address of the phone that is connected now, if the box said which one it is. */
++    val connectedPhone: String? get() = phoneAddress.takeIf { (state.value as? Phase.Linked)?.phoneConnected == true }
++
++    /** Sends the phone that is on now away and calls [address] instead. */
++    fun choosePhone(address: String) {
++        if (!live || address == connectedPhone) return
++        step("app: phone ${address.takeLast(5)} picked")
++        scope.launch(Dispatchers.IO) { feed(Event.ChoosePhone(address)) }
++    }
++
++    fun forgetPhone(address: String) {
++        if (!live) return
++        step("app: phone ${address.takeLast(5)} to be forgotten")
++        val isConnected = address == connectedPhone
++        phones = phones.filter { it.address != address }
++        scope.launch(Dispatchers.IO) { feed(Event.ForgetPhone(address, isConnected)) }
++    }
++
++    /** Stops calling the known phones for a while, so that the box is free for a new one. */
++    fun pairNewPhone() {
++        if (!live) return
++        step("app: waiting ${CarPlayBoxLinkSession.PAIR_QUIET_MS / 1000}s for a new phone to pair")
++        scope.launch(Dispatchers.IO) { feed(Event.PairNewPhone) }
++    }
++
 +    private val stepsFlow = MutableStateFlow<List<String>>(emptyList())
 +    /** What happened on the link so far, newest last, for the wait screen. */
 +    val steps: StateFlow<List<String>> get() = stepsFlow
@@ -574,7 +706,7 @@ index 668c10a..9853ca7 100644
      private val hostUiRequestsFlow = MutableStateFlow(0)
      /** Incremented when the user taps the OEM "Return to Car" icon inside CarPlay on the dongle. */
      val hostUiRequests: StateFlow<Int> get() = hostUiRequestsFlow
-@@ -88,20 +120,38 @@ class CarPlayBoxManager(
+@@ -88,20 +149,40 @@ class CarPlayBoxManager(
              live = true
              exitedWithNoPhoneAt = null
              this.connection = connection
@@ -595,6 +727,8 @@ index 668c10a..9853ca7 100644
              videoSizeFlow.value = null
              boxBtNameFlow.value = null
 +            stepsFlow.value = emptyList()
++            phones = emptyList()
++            phoneAddress = null
 +            startedAt = clock()
 +            askedAt = 0L
 +            heardAt = 0L
@@ -614,7 +748,7 @@ index 668c10a..9853ca7 100644
          audioSink.open()
          scope.launch(Dispatchers.IO) {
              val opened = try { connection.connect() } catch (e: Exception) { false }
-@@ -111,7 +161,12 @@ class CarPlayBoxManager(
+@@ -111,7 +192,12 @@ class CarPlayBoxManager(
              }
              if (!live) return@launch
              startReader(connection)
@@ -628,7 +762,7 @@ index 668c10a..9853ca7 100644
              if (!live) tickJob?.cancel()
              feed(Event.Started)
          }
-@@ -161,7 +216,17 @@ class CarPlayBoxManager(
+@@ -161,7 +247,17 @@ class CarPlayBoxManager(
          boxUserExited = false
      }
  
@@ -646,7 +780,7 @@ index 668c10a..9853ca7 100644
          AppLog.i("CarPlayBox: surface ready ${width}x$height")
          keyframeReason = "surface ready"
          feed(Event.SurfaceReady)
-@@ -185,19 +250,55 @@ class CarPlayBoxManager(
+@@ -185,19 +281,57 @@ class CarPlayBoxManager(
          feed(Event.DecoderAskedKeyframe)
      }
  
@@ -689,6 +823,8 @@ index 668c10a..9853ca7 100644
 +        val id = ++readerId
 +        val thread = Thread({ readLoop(conn, id) }, "carplay_box_reader")
          thread.isDaemon = true
++        // It carries the music, and a unit that has just booted is busy with everything else.
++        thread.priority = Thread.MAX_PRIORITY
          readerThread = thread
          thread.start()
      }
@@ -705,7 +841,7 @@ index 668c10a..9853ca7 100644
                  if (n < 0) {
                      if (!conn.isConnected) break
                      try { Thread.sleep(20) } catch (_: InterruptedException) { break }
-@@ -224,22 +325,43 @@ class CarPlayBoxManager(
+@@ -224,22 +358,45 @@ class CarPlayBoxManager(
          } catch (e: Exception) {
              if (connection === conn) AppLog.e("CarPlayBox: read failed: ${e.message}")
          }
@@ -737,6 +873,8 @@ index 668c10a..9853ca7 100644
 +                callActive = false
 +                feed(Event.PhoneGone)
 +            }
++            CarPlayBoxMessages.TYPE_PHONE_LIST -> phones = CarPlayBoxMessages.parsePhones(frame.payload)
++            CarPlayBoxMessages.TYPE_BT_CONNECTED -> phoneAddress = CarPlayBoxMessages.parseAddress(frame.payload)
              CarPlayBoxMessages.TYPE_SOFTWARE_VERSION ->
                  feed(Event.VersionSeen(CarPlayBoxMessages.parseSoftwareVersion(frame.payload)))
              CarPlayBoxMessages.TYPE_BOX_BT_NAME -> {
@@ -752,7 +890,7 @@ index 668c10a..9853ca7 100644
              }
              CarPlayBoxMessages.TYPE_COMMAND -> {
                  val n = CarPlayBoxMessages.parseCommand(frame.payload) ?: return
-@@ -269,7 +391,23 @@ class CarPlayBoxManager(
+@@ -269,7 +426,23 @@ class CarPlayBoxManager(
  
      private fun handleAudio(payload: ByteArray) {
          val header = CarPlayBoxMessages.parseAudio(payload) ?: return
@@ -777,7 +915,7 @@ index 668c10a..9853ca7 100644
          val channel = CarPlayBoxAudioRouting.channelFor(header.decodeType, header.audioType) ?: return
          val format = CarPlayBoxAudioFormat.forDecodeType(header.decodeType) ?: return
          if (audioDecodeTypes[channel] != header.decodeType) {
-@@ -282,6 +420,41 @@ class CarPlayBoxManager(
+@@ -282,6 +455,41 @@ class CarPlayBoxManager(
          if (len > 0) audioSink.write(channel, payload, CarPlayBoxMessages.AUDIO_HEADER_SIZE, len)
      }
  
@@ -819,7 +957,7 @@ index 668c10a..9853ca7 100644
      private fun feed(event: Event) {
          val actions: List<Action>
          synchronized(reducerLock) {
-@@ -304,8 +477,17 @@ class CarPlayBoxManager(
+@@ -304,8 +512,17 @@ class CarPlayBoxManager(
                  val wMm = CarPlayDpiPolicy.physicalMm(w, dpi)
                  val hMm = CarPlayDpiPolicy.physicalMm(h, dpi)
                  AppLog.i("CarPlayBox: screen size ${w}x$h at $dpi dpi, sending ${wMm}x$hMm mm")
@@ -839,7 +977,7 @@ index 668c10a..9853ca7 100644
                  send(CarPlayBoxMessages.command(CarPlayBoxMessages.CMD_AUDIO_OVER_USB))
              }
              Action.SendOpen -> {
-@@ -316,10 +498,22 @@ class CarPlayBoxManager(
+@@ -316,10 +533,31 @@ class CarPlayBoxManager(
                  AppLog.i("CarPlayBox: keyframe requested ($keyframeReason)")
                  send(CarPlayBoxMessages.command(CarPlayBoxMessages.CMD_KEYFRAME))
              }
@@ -856,6 +994,15 @@ index 668c10a..9853ca7 100644
 +                askedAt = clock()
 +                send(CarPlayBoxMessages.command(CarPlayBoxMessages.CMD_WIFI_CONNECT))
 +            }
++            is Action.ConnectPhone -> {
++                step("app: calling phone ${action.address.takeLast(5)}")
++                send(CarPlayBoxMessages.connectPhone(action.address))
++            }
++            is Action.ForgetPhone -> send(CarPlayBoxMessages.forgetPhone(action.address))
++            Action.DisconnectPhone -> {
++                step("app: sending the connected phone away")
++                send(CarPlayBoxMessages.disconnectPhone())
++            }
 +            Action.MicOn -> if (!micOn && ownMic) {
                  micOn = true
                  AppLog.i("CarPlayBox: microphone on")
@@ -864,7 +1011,7 @@ index 668c10a..9853ca7 100644
              }
              Action.MicOff -> if (micOn) {
                  micOn = false
-@@ -328,6 +522,7 @@ class CarPlayBoxManager(
+@@ -328,6 +566,7 @@ class CarPlayBoxManager(
              }
              Action.RequestHostUi -> {
                  AppLog.i("CarPlayBox: box requested host UI (OEM icon tapped)")
@@ -872,7 +1019,7 @@ index 668c10a..9853ca7 100644
                  hostUiRequestsFlow.value = hostUiRequestsFlow.value + 1
              }
              Action.RaiseScreen -> screenRaisesFlow.value = screenRaisesFlow.value + 1
-@@ -346,6 +541,7 @@ class CarPlayBoxManager(
+@@ -346,6 +585,7 @@ class CarPlayBoxManager(
              for (chunk in CarPlayBoxFrameCodec.chunks(frame)) {
                  if (conn.sendBlocking(chunk, chunk.size, WRITE_TIMEOUT_MS) < 0) {
                      AppLog.w("CarPlayBox: write failed")
@@ -880,7 +1027,7 @@ index 668c10a..9853ca7 100644
                      return
                  }
              }
-@@ -354,5 +550,6 @@ class CarPlayBoxManager(
+@@ -354,5 +594,6 @@ class CarPlayBoxManager(
  
      private companion object {
          const val WRITE_TIMEOUT_MS = 2000
@@ -888,10 +1035,25 @@ index 668c10a..9853ca7 100644
      }
  }
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt
-index ba96b04..3c3422d 100644
+index ba96b04..ca4d42e 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessages.kt
-@@ -23,12 +23,41 @@ object CarPlayBoxMessages {
+@@ -16,19 +16,56 @@ object CarPlayBoxMessages {
+     const val TYPE_COMMAND = 0x08
+     /** The box's Bluetooth name, sent once after it starts: UTF-8, NUL-ended, 16 bytes at most. */
+     const val TYPE_BOX_BT_NAME = 0x0D
++    const val TYPE_DISCONNECT_PHONE = 0x0F
++    /** To the box: connect this one phone, by its Bluetooth address. */
++    const val TYPE_CONNECT_PHONE = 0x11
++    /** The phones the box knows, one "address, name" per line, with nothing between the two. */
++    const val TYPE_PHONE_LIST = 0x12
+     const val TYPE_MULTI_TOUCH = 0x17
++    /** To the box: drop this phone from the ones it knows, by its Bluetooth address. */
++    const val TYPE_FORGET_PHONE = 0x22
++    const val TYPE_BT_CONNECTED = 0x24
+     const val TYPE_BOX_SETTINGS = 0x19
+     const val TYPE_SEND_FILE = 0x99
+     const val TYPE_HEARTBEAT = 0xAA
      const val TYPE_SOFTWARE_VERSION = 0xCC
  
      const val CMD_MIC_CAR = 7
@@ -933,7 +1095,7 @@ index ba96b04..3c3422d 100644
      const val PHONE_WORK_MODE_CARPLAY = 2
      const val VIDEO_HEADER_SIZE = 20
      const val AUDIO_HEADER_SIZE = 12
-@@ -49,6 +78,37 @@ object CarPlayBoxMessages {
+@@ -49,6 +86,61 @@ object CarPlayBoxMessages {
              """{"screenPhysicalW":$widthMm,"screenPhysicalH":$heightMm}""".toByteArray(Charsets.UTF_8),
          )
  
@@ -968,10 +1130,34 @@ index ba96b04..3c3422d 100644
 +        return if (portrait) short to long else long to short
 +    }
 +
++    data class Phone(val address: String, val name: String)
++
++    private val ADDRESS = Regex("(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")
++
++    fun parsePhones(payload: ByteArray): List<Phone> =
++        String(payload, Charsets.UTF_8).trimEnd('\u0000').lines().mapNotNull { line ->
++            val address = ADDRESS.matchAt(line, 0)?.value ?: return@mapNotNull null
++            Phone(address, line.substring(address.length).trim().ifEmpty { address })
++        }
++
++    fun parseAddress(payload: ByteArray): String? =
++        String(payload, Charsets.UTF_8).trimEnd('\u0000').trim().takeIf { ADDRESS.matches(it) }
++
++    fun connectPhone(address: String): ByteArray = addressed(TYPE_CONNECT_PHONE, address)
++
++    fun forgetPhone(address: String): ByteArray = addressed(TYPE_FORGET_PHONE, address)
++
++    private fun addressed(type: Int, address: String): ByteArray {
++        require(ADDRESS.matches(address))
++        return CarPlayBoxFrameCodec.encode(type, address.toByteArray(Charsets.US_ASCII))
++    }
++
++    fun disconnectPhone(): ByteArray = CarPlayBoxFrameCodec.encode(TYPE_DISCONNECT_PHONE)
++
      fun heartbeat(): ByteArray = CarPlayBoxFrameCodec.encode(TYPE_HEARTBEAT)
  
      fun command(n: Int): ByteArray =
-@@ -66,9 +126,9 @@ object CarPlayBoxMessages {
+@@ -66,9 +158,9 @@ object CarPlayBoxMessages {
      fun touch(action: Int, x: Int, y: Int, flags: Int): ByteArray =
          CarPlayBoxFrameCodec.encode(TYPE_TOUCH, le(16).putInt(action).putInt(x).putInt(y).putInt(flags).array())
  
@@ -1005,6 +1191,69 @@ index 0000000..ae9e25e
 +    /** The name to send, or null when none is picked, it is unsafe, or the box has it already. */
 +    fun toSend(picked: String, reported: String): String? =
 +        picked.takeIf { isSafe(it) && reported != it && !reported.startsWith("$it-") }
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxPhonesDialog.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxPhonesDialog.kt
+new file mode 100644
+index 0000000..9e8f0cb
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxPhonesDialog.kt
+@@ -0,0 +1,57 @@
++package com.andrerinas.openheadunit.connection.carplaybox
++
++import android.app.Dialog
++import android.content.Context
++import com.andrerinas.openheadunit.R
++import com.andrerinas.openheadunit.main.HomeActionDialog
++import com.andrerinas.openheadunit.main.HomeActionDialog.Action
++import com.andrerinas.openheadunit.utils.HomeUiHelper
++
++/**
++ * The phones the dongle knows, to switch to one, and ways to pair another or forget one.
++ * [onShown] gets each dialog as it opens, so the screen under it can close the one that is up.
++ */
++class CarPlayBoxPhonesDialog(
++    private val context: Context,
++    private val box: CarPlayBoxManager,
++    private val palette: HomeUiHelper.Palette,
++    private val onShown: (Dialog) -> Unit,
++) {
++    fun show() {
++        val rows = phoneRows(destructive = false) { box.choosePhone(it.address) }
++        val pair = Action(
++            context.getString(R.string.carplay_box_pair_new),
++            context.getString(R.string.carplay_box_pair_new_detail, box.boxBtName.value ?: "AutoKit"),
++            R.drawable.ic_add_white, destructive = false,
++        ) { box.pairNewPhone() }
++        val forget = Action(
++            context.getString(R.string.carplay_box_forget), null, R.drawable.ic_home_delete, destructive = true,
++        ) { showForget() }
++        open(context.getString(R.string.carplay_box_choose_phone), rows + pair + listOfNotNull(forget.takeIf { rows.isNotEmpty() }))
++    }
++
++    private fun showForget() =
++        open(context.getString(R.string.carplay_box_forget), phoneRows(destructive = true) { confirmForget(it) })
++
++    private fun confirmForget(phone: CarPlayBoxMessages.Phone) {
++        val confirm = Action(
++            context.getString(R.string.carplay_box_forget_confirm),
++            context.getString(R.string.carplay_box_forget_detail),
++            R.drawable.ic_home_delete, destructive = true,
++        ) { box.forgetPhone(phone.address) }
++        open(context.getString(R.string.carplay_box_forget_question, phone.name), listOf(confirm))
++    }
++
++    private fun phoneRows(destructive: Boolean, run: (CarPlayBoxMessages.Phone) -> Unit): List<Action> {
++        val connected = box.connectedPhone
++        return box.phones.map { phone ->
++            Action(
++                phone.name,
++                if (phone.address == connected) context.getString(R.string.carplay_box_phone_connected) else null,
++                R.drawable.ic_phone, destructive,
++            ) { run(phone) }
++        }
++    }
++
++    private fun open(title: String, rows: List<Action>) = onShown(HomeActionDialog.show(context, title, rows, palette))
 +}
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxPolicy.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxPolicy.kt
 index 87fb16e..9c671f6 100644
@@ -1042,7 +1291,7 @@ index 87fb16e..9c671f6 100644
  
      /** What a tap on a box row in the USB list does. It never asks for the Android Auto switch. */
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxSinks.kt b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxSinks.kt
-index 7defb7d..7886a5f 100644
+index 7defb7d..774a484 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxSinks.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxSinks.kt
 @@ -5,6 +5,7 @@ import android.media.AudioAttributes
@@ -1205,7 +1454,14 @@ index 7defb7d..7886a5f 100644
              audioLatencyMultiplier = settings.audioLatencyMultiplier,
              audioQueueCapacity = settings.audioQueueCapacity,
              attachHwDspEqualizer = settings.attachHwDspEqualizer,
-@@ -196,19 +284,37 @@ class AudioDecoderBoxSink(
+@@ -190,25 +278,44 @@ class AudioDecoderBoxSink(
+             isAdts = false,
+             session = s,
+             carUsage = carUsage,
++            slowStart = channel == Channel.ID_AUD,
+         )
+     }
+ 
      override fun write(channel: Int, buf: ByteArray, off: Int, len: Int) {
          if (!settings.enableAudioSink) return
          val s = session ?: return
@@ -1246,7 +1502,7 @@ index 7defb7d..7886a5f 100644
              else -> AudioManager.AUDIOFOCUS_GAIN
          }
      }
-@@ -221,7 +327,13 @@ class MicRecorderBoxMic(private val micRecorder: MicRecorder) : BoxMic {
+@@ -221,7 +328,13 @@ class MicRecorderBoxMic(private val micRecorder: MicRecorder) : BoxMic {
              override fun onMicDataAvailable(mic_buf: ByteArray, mic_audio_len: Int, peak: Int) =
                  onData(mic_buf, mic_audio_len)
          }
@@ -1396,6 +1652,128 @@ index 554777e..d2cdac0 100644
          /** The box the attach screen handed to a stopped service, until its session starts. */
          @Volatile var backgroundBox: String? = null
  
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/AdaptivePcmBuffer.kt b/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/AdaptivePcmBuffer.kt
+index 3f35fe7..696e20a 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/AdaptivePcmBuffer.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/AdaptivePcmBuffer.kt
+@@ -7,7 +7,9 @@ internal class AdaptivePcmBuffer(
+     private val channels: Int = 2,
+     latencyMultiplier: Int = AudioJitterBufferPolicy.DEFAULT_MULTIPLIER,
+     private val isMediaSink: Boolean = false,
+-    private val nativeTimeCorrection: Boolean = false
++    private val nativeTimeCorrection: Boolean = false,
++    /** Music from a source that starts while the unit is still busy booting: a deeper, longer opening reserve. */
++    private val slowStart: Boolean = false
+ ) {
+     private val mediaPrerollDeadlineMs = 1500L
+     private val cycleFrames = sampleRate / 100
+@@ -15,7 +17,9 @@ internal class AdaptivePcmBuffer(
+     // Guidance can receive catch-up bursts too, even while its consumer is running.
+     // Every sink needs room for a 1s burst plus its <=400ms reserve. Capacity is not
+     // preroll: the playback target/deadline stay independent of this storage bound.
+-    private val capacityFrames = sampleRate * 3 / 2
++    private val openingMs = if (slowStart) 900L else 120L
++    private val openingHoldSeconds = if (slowStart) 60L else 10L
++    private val capacityFrames = sampleRate * 3 / 2 + if (slowStart) (sampleRate * openingMs / 1000).toInt() else 0
+     private val ring = ShortArray(capacityFrames * channels)
+     private val lastGood = ShortArray(cycleSamples)
+     private val previousOutput = ShortArray(cycleSamples)
+@@ -490,11 +494,11 @@ internal class AdaptivePcmBuffer(
+     }
+ 
+     private fun playbackTargetFrames(): Int {
+-        // Hold 120ms for the first ten seconds of music, then release 5ms per played second.
++        // Hold the opening reserve (120ms for ten seconds by default) of music, then release 5ms per played second.
+         // LatencyRecoveryPolicy repays each small reduction with its existing 1ms overlaps;
+         // removing the whole reserve at once would trigger a stale-PCM trim and an audible skip.
+-        val releaseSteps = (startupFramesPlayed / sampleRate - 10).coerceAtLeast(0)
+-        val startupMs = if (isMediaSink) (120L - releaseSteps * 5).coerceAtLeast(0) else 0L
++        val releaseSteps = (startupFramesPlayed / sampleRate - openingHoldSeconds).coerceAtLeast(0)
++        val startupMs = if (isMediaSink) (openingMs - releaseSteps * 5).coerceAtLeast(0) else 0L
+         return maxOf(policy.targetFrames, (startupMs * sampleRate / 1000).toInt())
+     }
+ 
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/AudioDecoder.kt b/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/AudioDecoder.kt
+index 79ed3ca..824cd70 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/AudioDecoder.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/AudioDecoder.kt
+@@ -166,7 +166,8 @@ class AudioDecoder {
+         isAdts: Boolean = false,
+         session: PlaybackSession = activeSession,
+         matchingMode: AudioTimeCorrectionMode = AudioTimeCorrectionMode.OHU,
+-        carUsage: AudioRoutingPolicy.CarUsage? = null
++        carUsage: AudioRoutingPolicy.CarUsage? = null,
++        slowStart: Boolean = false
+     ) {
+         if (!accepts(session)) return
+         // This decoder is reused across connections. Retiring owners must keep their session's
+@@ -211,6 +212,7 @@ class AudioDecoder {
+                 channelId = channel,
+                 // Music waits longer than a prompt before starting short. See AdaptivePcmBuffer.
+                 isMediaSink = channel == com.andrerinas.openheadunit.aap.protocol.Channel.ID_AUD,
++                slowStart = slowStart,
+                 ownsMixer = !staticAudioFocus,
+                 onPcmActivity = { callbacks.activity(channel, owner) },
+                 playbackOwner = owner,
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/AudioMixer.kt b/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/AudioMixer.kt
+index c2fe97c..c71870a 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/AudioMixer.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/AudioMixer.kt
+@@ -49,10 +49,10 @@ class AudioMixer(
+ 
+     internal class Channel(val rate: Int, val channels: Int, multiplier: Int, val isMediaSink: Boolean,
+                            val onOutputStopped: () -> Unit, matchingMode: AudioTimeCorrectionMode = AudioTimeCorrectionMode.OHU,
+-                           onReady: () -> Unit = {},
++                           onReady: () -> Unit = {}, slowStart: Boolean = false,
+                            createEngine: () -> TimeStretchEngine = { NativeTimeStretchEngine(matchingMode) }) {
+         val buffer = AdaptivePcmBuffer(latencyMultiplier = multiplier, isMediaSink = isMediaSink,
+-            nativeTimeCorrection = matchingMode != AudioTimeCorrectionMode.OHU)
++            nativeTimeCorrection = matchingMode != AudioTimeCorrectionMode.OHU, slowStart = slowStart)
+         val timeStretch = if (matchingMode == AudioTimeCorrectionMode.OHU) null else
+             TimeStretchWorker(matchingMode, buffer, SystemClock::elapsedRealtime, onReady,
+                 { AppLog.w("Audio time correction: $it") }, createEngine)
+@@ -172,14 +172,15 @@ class AudioMixer(
+ 
+     @Synchronized internal fun registerChannel(channel: Int, sampleRate: Int, channelCount: Int,
+                         latencyMultiplier: Int = audioLatencyMultiplier, isMediaSink: Boolean = false,
+-                        onOutputStopped: () -> Unit = {}, allowNativeTimeCorrection: Boolean = true): Channel {
++                        onOutputStopped: () -> Unit = {}, allowNativeTimeCorrection: Boolean = true,
++                        slowStart: Boolean = false): Channel {
+         val effectiveMode = matchingMode.forSink(isMediaSink, allowNativeTimeCorrection) {
+             NativeTimeStretch.supported
+         }
+         if (effectiveMode != matchingMode)
+             AppLog.i("Audio time correction: selected=${matchingMode.preferenceValue}, effective=ohu (non-media, AAC or unavailable native engine)")
+         return Channel(sampleRate, channelCount, latencyMultiplier, isMediaSink, onOutputStopped, effectiveMode,
+-            { if (feedSignal.availablePermits() == 0) feedSignal.release() }).also {
++            { if (feedSignal.availablePermits() == 0) feedSignal.release() }, slowStart).also {
+             channels[channel] = it
+             channelSnapshot = channels.values.toTypedArray()
+         }
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/AudioTrackWrapper.kt b/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/AudioTrackWrapper.kt
+index 27c1473..500fc87 100644
+--- a/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/AudioTrackWrapper.kt
++++ b/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/AudioTrackWrapper.kt
+@@ -29,7 +29,8 @@ class AudioTrackWrapper(
+     private val onPcmActivity: () -> Unit = {},
+     internal val playbackOwner: Any = Any(),
+     private val onOwnerRetired: () -> Unit = {},
+-    private val isAdts: Boolean = false
++    private val isAdts: Boolean = false,
++    slowStart: Boolean = false
+ ) {
+     init {
+         require(bitDepth == 16) { "The advertised audio sinks require PCM16" }
+@@ -50,7 +51,8 @@ class AudioTrackWrapper(
+     private val trackChannelCount = channelCount
+     private val bytesPerFrame = channelCount * 2
+     private val mixerChannel = mixer.registerChannel(channelId, sampleRate, channelCount,
+-        audioLatencyMultiplier, isMediaSink, onOwnerRetired, allowNativeTimeCorrection = !isAac).also { it.gain = gain }
++        audioLatencyMultiplier, isMediaSink, onOwnerRetired, allowNativeTimeCorrection = !isAac,
++        slowStart = slowStart).also { it.gain = gain }
+     private var ownerRetired = false
+     @Volatile private var isRunning = true
+     @Volatile private var decoder: MediaCodec? = null
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/MicRecorder.kt b/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/MicRecorder.kt
 index 5c4dff5..97da493 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/decoder/audio/MicRecorder.kt
@@ -1544,10 +1922,18 @@ index 043c3c0..503ce65 100644
      private fun decodeEntry(entry: String): FavoriteTarget {
          if (entry.isEmpty()) return FavoriteTarget.Empty
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/HomeFragment.kt b/app/src/main/java/com/andrerinas/openheadunit/main/HomeFragment.kt
-index adf35f3..ce86a92 100644
+index adf35f3..27622f0 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/main/HomeFragment.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/main/HomeFragment.kt
-@@ -236,7 +236,7 @@ class HomeFragment : Fragment() {
+@@ -64,6 +64,7 @@ import kotlinx.coroutines.Job
+ import kotlinx.coroutines.launch
+ import com.andrerinas.openheadunit.utils.Settings
+ import com.andrerinas.openheadunit.utils.ColorUtils
++import com.andrerinas.openheadunit.connection.carplaybox.CarPlayBoxPhonesDialog
+ import com.andrerinas.openheadunit.utils.HomeUiHelper
+ import com.andrerinas.openheadunit.utils.ProjectionHealthPolicy
+ import com.andrerinas.openheadunit.utils.ProjectionHealthStore
+@@ -236,7 +237,7 @@ class HomeFragment : Fragment() {
          sidebarAppsButton = container.findViewById(R.id.sidebar_apps_button)
          primaryAction = container.findViewById(R.id.home_primary_action)
          primaryCancel = container.findViewById(R.id.home_primary_cancel)
@@ -1556,7 +1942,7 @@ index adf35f3..ce86a92 100644
          pageCount = 1
          widgetRowOverflows = false
          // A fit still waiting on the previous view would never run, and block every later one.
-@@ -306,6 +306,11 @@ class HomeFragment : Fragment() {
+@@ -306,6 +307,11 @@ class HomeFragment : Fragment() {
                  AapService.scanningState.collect { renderHome() }
              }
          }
@@ -1568,7 +1954,7 @@ index adf35f3..ce86a92 100644
  
          // The card and the tiles tell the bring-up now, so they follow the tracker the pill reads.
          viewLifecycleOwner.lifecycleScope.launch {
-@@ -560,9 +565,16 @@ class HomeFragment : Fragment() {
+@@ -560,9 +566,16 @@ class HomeFragment : Fragment() {
              decision, chosen, HomePagesPolicy.barCarriesEveryConnection(pageCount)
          )
          HomeUiHelper.applyBar(ctx, root, appSettings, barConnections, palette, decision.tiles)
@@ -1586,7 +1972,21 @@ index adf35f3..ce86a92 100644
          )
          HomeUiHelper.fitDriverBar(root, appSettings.homeButtonScalePercent)
          val waiting = homeWifiStatus?.isWaitingForHotspot == true
-@@ -799,7 +811,8 @@ class HomeFragment : Fragment() {
+@@ -642,6 +655,13 @@ class HomeFragment : Fragment() {
+     }
+ 
+     private fun onPrimaryCancelClicked() {
++        val box = AapService.instance?.carPlayBoxManagerIfMade
++        if (box?.isLive == true) {
++            val ctx = context ?: return
++            actionDialog?.dismiss()
++            CarPlayBoxPhonesDialog(ctx, box, HomeUiHelper.palette(ctx, homePalette(ctx).mode)) { actionDialog = it }.show()
++            return
++        }
+         // While the card waits for the phone's hotspot, Cancel ends that wait and nothing else:
+         // the search the service may be running beside it is the upstream Cancel's to stop.
+         if (homeWifiStatus?.isWaitingForHotspot == true) {
+@@ -799,7 +819,8 @@ class HomeFragment : Fragment() {
          )
          exitButton.visibility = if (shouldShowExit) View.VISIBLE else View.GONE
          sidebarAppsButton?.visibility = if (!shouldShowExit && isLauncherActive) View.VISIBLE else View.GONE
@@ -1596,7 +1996,7 @@ index adf35f3..ce86a92 100644
          if (isLauncherActive) {
              AppDrawerFragment.preload(ctx)
              if (appSettings.showHomeFavoriteApps) loadFavorites()
-@@ -1251,7 +1264,7 @@ class HomeFragment : Fragment() {
+@@ -1251,7 +1272,7 @@ class HomeFragment : Fragment() {
      /** [available] is false for a shortcut that is kept but cannot be read outside the home role. */
      private data class FavoriteApp(val label: CharSequence, val icon: Drawable, val available: Boolean = true)
  
@@ -1605,7 +2005,7 @@ index adf35f3..ce86a92 100644
      private fun loadFavorites() {
          val ctx = requireContext().applicationContext
          val pm = ctx.packageManager
-@@ -1259,13 +1272,20 @@ class HomeFragment : Fragment() {
+@@ -1259,13 +1280,20 @@ class HomeFragment : Fragment() {
          val targets = appSettings.homeFavoriteApps
          viewLifecycleOwner.lifecycleScope.launch {
              val apps = withContext(Dispatchers.IO) { targets.map { loadFavorite(ctx, pm, it) } }
@@ -1858,7 +2258,7 @@ index 3899b1b..3feae17 100644
          setContentView(R.layout.activity_settings)
  
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt b/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt
-index f95df78..943ca28 100644
+index f95df78..af88824 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/main/SettingsFragment.kt
 @@ -78,6 +78,7 @@ import com.andrerinas.openheadunit.main.settings.requestScreenOffGrant
@@ -1897,7 +2297,7 @@ index f95df78..943ca28 100644
          "enableAudioSink", "audioStreamSettings", "audioMatchingMode", "audioMatchingModeHint", "useAAudioOutput", "micSettings", "audioVolumeOffsets",
          // Info
 -        "version", "about", "support"
-+        "version", "about", "support", "resetSettings"
++        "version", "reportProblem", "about", "support", "resetSettings"
      )
  
      // Local state to hold changes before saving
@@ -2043,7 +2443,21 @@ index f95df78..943ca28 100644
          ))
  
          // --- Debug Settings ---
-@@ -3510,15 +3566,6 @@ class SettingsFragment : Fragment() {
+@@ -3484,6 +3540,13 @@ class SettingsFragment : Fragment() {
+             }
+         ))
+ 
++        items.add(SettingItem.SettingEntry(
++            stableId = "reportProblem",
++            nameResId = R.string.report_problem,
++            value = getString(R.string.report_problem_description),
++            onClick = { com.andrerinas.openheadunit.utils.ProblemReportDialog.show(requireContext()) }
++        ))
++
+         items.add(SettingItem.SettingEntry(
+             stableId = "support",
+             nameResId = R.string.support,
+@@ -3510,15 +3573,6 @@ class SettingsFragment : Fragment() {
              }
          ))
  
@@ -2059,7 +2473,7 @@ index f95df78..943ca28 100644
          fullSettingsList = items
          renderSettings(scrollState)
      }
-@@ -3529,7 +3576,17 @@ class SettingsFragment : Fragment() {
+@@ -3529,7 +3583,17 @@ class SettingsFragment : Fragment() {
              advanced = settings.isAdvancedSettingsActive,
              railCollapsed = settings.settingsRailCollapsed,
              onBack = { handleBackPress() },
@@ -2078,7 +2492,7 @@ index f95df78..943ca28 100644
              onSave = { saveSettings() },
              // The tier is a view choice and saves at once, so it never counts as an unsaved change.
              onTierChanged = { advanced ->
-@@ -3581,12 +3638,18 @@ class SettingsFragment : Fragment() {
+@@ -3581,12 +3645,18 @@ class SettingsFragment : Fragment() {
              textResId = R.string.settings_search_no_results,
              text = getString(R.string.settings_search_no_results, searchQuery.trim())
          )
@@ -2099,7 +2513,7 @@ index f95df78..943ca28 100644
          }
      }
  
-@@ -5964,6 +6027,10 @@ class SettingsFragment : Fragment() {
+@@ -5964,6 +6034,10 @@ class SettingsFragment : Fragment() {
          @JvmStatic
          var carriedScroll: android.os.Parcelable? = null
  
@@ -2110,7 +2524,7 @@ index f95df78..943ca28 100644
          /**
           * The external-Bluetooth probe runs here rather than on the fragment's scope, and its
           * verdict lives here rather than on the instance.
-@@ -6126,6 +6193,38 @@ class SettingsFragment : Fragment() {
+@@ -6126,6 +6200,38 @@ class SettingsFragment : Fragment() {
          alertDialog.show()
      }
  
@@ -2149,7 +2563,7 @@ index f95df78..943ca28 100644
      private fun handleCheckForUpdates() {
          val ctx = context ?: return
          ToastUtils.showToast(ctx, R.string.checking_for_updates, Toast.LENGTH_SHORT, force = true)
-@@ -6155,13 +6254,13 @@ class SettingsFragment : Fragment() {
+@@ -6155,13 +6261,13 @@ class SettingsFragment : Fragment() {
                          } else {
                              val (primary, secondary) = UpdateLinkPolicy.choices(info.apkUrl)
                              val open = { choice: UpdateLinkPolicy.Choice ->
@@ -2565,7 +2979,7 @@ index 0000000..5094053
 +    }
 +}
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/HomeUiHelper.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/HomeUiHelper.kt
-index 09963d1..105f132 100644
+index 09963d1..ce52706 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/utils/HomeUiHelper.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/utils/HomeUiHelper.kt
 @@ -37,6 +37,7 @@ import androidx.annotation.IdRes
@@ -2730,6 +3144,17 @@ index 09963d1..105f132 100644
              kickerText = context.getString(R.string.category_carplay)
              titleText = when {
                  carPlayLive -> context.getString(R.string.home_title_active)
+@@ -616,7 +651,9 @@ object HomeUiHelper {
+         icon?.setImageResource(iconRes(decision.primary))
+         val cancel = rootView.findViewById<TextView>(R.id.home_primary_cancel)
+         // The status pill's X lived here before: it stops the bring-up, listening included.
+-        cancel?.visibility = if (reconnecting || stage != null) View.VISIBLE else View.GONE
++        // The dongle has nothing to cancel here, so its card offers the other phones instead.
++        cancel?.visibility = if (onBox || reconnecting || stage != null) View.VISIBLE else View.GONE
++        cancel?.setText(if (onBox) R.string.carplay_box_choose_phone else R.string.cancel)
+         rootView.findViewById<TextView>(R.id.home_countdown)?.apply {
+             visibility = if (reconnecting) View.VISIBLE else View.GONE
+             text = secondsLeft.toString()
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/LogExporter.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/LogExporter.kt
 index 0838e0b..b61d712 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/utils/LogExporter.kt
@@ -2743,6 +3168,121 @@ index 0838e0b..b61d712 100644
              }
          } catch (e: Exception) {
              AppLog.w("LogExporter: could not write the session banner into ${file.name}: ${e.message}")
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/ProblemReport.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/ProblemReport.kt
+new file mode 100644
+index 0000000..8e5c1e2
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/utils/ProblemReport.kt
+@@ -0,0 +1,39 @@
++package com.andrerinas.openheadunit.utils
++
++import java.net.URLEncoder
++
++/**
++ * A filled-in GitHub issue for the user to read, complete and send from their own phone and account.
++ * The issue is public, so it carries no log, no names and no exception messages, only where it crashed.
++ */
++object ProblemReport {
++    private const val NEW_ISSUE = "https://github.com/ycryga/open-headunit-ccpa-releases/issues/new"
++    // Few and short: every character makes the code denser and harder to scan off a small screen.
++    private const val MAX_FRAMES = 4
++    private const val MAX_LINE = 64
++    private const val OWN_PACKAGE = "com.andrerinas.openheadunit."
++
++    fun url(versionName: String, device: String, android: String, crashLog: String): String {
++        val body = buildString {
++            append("**What happened?**\n\n\n**What were you doing just before?**\n\n\n---\n")
++            append("App $versionName, $device, Android $android")
++            lastCrash(crashLog)?.let { append("\n\nLast crash:\n```\n$it\n```") }
++        }
++        return "$NEW_ISSUE?title=${encode("Problem in $versionName: ")}&body=${encode(body)}"
++    }
++
++    /** When, which error and the first places it passed through, from the text [CrashLog] keeps. */
++    internal fun lastCrash(crashLog: String): String? {
++        val lines = crashLog.lines()
++        val at = lines.indexOfLast { " CRASH on " in it }
++        if (at < 0) return null
++        val time = lines[at].substringBefore(" CRASH on ")
++        val error = lines.getOrNull(at + 1)?.substringBefore(':')?.trim().orEmpty()
++        val frames = lines.drop(at + 2).dropWhile { !isFrame(it) }.takeWhile(::isFrame).take(MAX_FRAMES).map { it.trim().replace(OWN_PACKAGE, "") }
++        return (listOf(time, error) + frames).joinToString("\n") { it.take(MAX_LINE) }
++    }
++
++    private fun isFrame(line: String) = line.startsWith("\tat ")
++
++    private fun encode(text: String) = URLEncoder.encode(text, "UTF-8")
++}
+diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/ProblemReportDialog.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/ProblemReportDialog.kt
+new file mode 100644
+index 0000000..dd782ed
+--- /dev/null
++++ b/app/src/main/java/com/andrerinas/openheadunit/utils/ProblemReportDialog.kt
+@@ -0,0 +1,64 @@
++package com.andrerinas.openheadunit.utils
++
++import android.content.Context
++import android.content.res.Configuration
++import android.os.Build
++import android.view.Gravity
++import android.view.LayoutInflater
++import android.view.View
++import android.widget.ImageView
++import android.widget.LinearLayout
++import android.widget.TextView
++import com.andrerinas.openheadunit.BuildConfig
++import com.andrerinas.openheadunit.R
++import com.google.android.material.dialog.MaterialAlertDialogBuilder
++
++/** Hands the report to the user's phone, where they are signed in to GitHub and can type. */
++object ProblemReportDialog {
++
++    fun show(context: Context) {
++        val url = ProblemReport.url(
++            BuildConfig.VERSION_NAME, "${Build.MANUFACTURER} ${Build.MODEL}", Build.VERSION.RELEASE, CrashLog.read(context),
++        )
++        val view = LayoutInflater.from(context).inflate(R.layout.dialog_projection_setup_qr, null)
++        val container = view.findViewById<View>(R.id.layout_qr_container)
++        val image = view.findViewById<ImageView>(R.id.img_qr_code)
++        // Drawn at the size it is shown, as big as fits under the title, so its small squares stay sharp.
++        val side = context.resources.displayMetrics.heightPixels * 55 / 100
++        val margins = container.paddingLeft + container.paddingRight + image.paddingLeft + image.paddingRight
++        val bitmap = QrCodeGenerator.generateQrCode(url, side - margins)
++        if (bitmap != null) {
++            container.layoutParams = container.layoutParams.apply { width = side; height = side }
++            image.apply {
++                setImageBitmap(bitmap)
++                contentDescription = context.getString(R.string.report_problem)
++            }
++            container.visibility = View.VISIBLE
++            view.findViewById<View>(R.id.tv_qr_error_message).visibility = View.GONE
++            view.findViewById<TextView>(R.id.tv_scan_instruction).apply {
++                setText(R.string.report_problem_scan)
++                textSize = 16f
++                // Beside the code on a wide screen: under it, the word that the report is public is off the screen.
++                val row = parent as LinearLayout
++                if (context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
++                    row.orientation = LinearLayout.HORIZONTAL
++                    row.gravity = Gravity.CENTER_VERTICAL
++                    gravity = Gravity.START
++                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
++                    setPadding(row.paddingLeft, 0, 0, 0)
++                }
++                visibility = View.VISIBLE
++            }
++        } else {
++            view.findViewById<TextView>(R.id.tv_qr_error_message).apply {
++                setText(R.string.report_problem_no_qr)
++                visibility = View.VISIBLE
++            }
++        }
++        MaterialAlertDialogBuilder(context, R.style.DarkAlertDialog)
++            .setTitle(R.string.report_problem)
++            .setView(view)
++            .setPositiveButton(android.R.string.ok, null)
++            .show()
++    }
++}
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt
 index efa5cf9..cd9a881 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/utils/Settings.kt
@@ -3062,13 +3602,42 @@ index 4422252..ca6e587 100644
              android:layout_toRightOf="@id/settingsRail"
              android:layout_alignWithParentIfMissing="true"
 diff --git a/app/src/main/res/layout/activity_carplay_box.xml b/app/src/main/res/layout/activity_carplay_box.xml
-index c46c84a..9149cee 100644
+index c46c84a..ba0e3b2 100644
 --- a/app/src/main/res/layout/activity_carplay_box.xml
 +++ b/app/src/main/res/layout/activity_carplay_box.xml
-@@ -53,6 +53,15 @@
+@@ -45,14 +45,39 @@
+             android:textSize="16sp"
+             android:visibility="gone" />
+ 
+-        <com.google.android.material.button.MaterialButton
+-            android:id="@+id/carplay_loading_cancel"
+-            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
++        <LinearLayout
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
              android:layout_marginTop="24dp"
-             android:text="@string/cancel"
-             android:textColor="@android:color/white" />
+-            android:text="@string/cancel"
+-            android:textColor="@android:color/white" />
++            android:orientation="horizontal">
++
++            <com.google.android.material.button.MaterialButton
++                android:id="@+id/carplay_loading_choose_phone"
++                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
++                android:layout_width="wrap_content"
++                android:layout_height="56dp"
++                android:layout_marginEnd="16dp"
++                android:layout_marginRight="16dp"
++                android:text="@string/carplay_box_choose_phone"
++                android:textColor="@android:color/white" />
++
++            <com.google.android.material.button.MaterialButton
++                android:id="@+id/carplay_loading_cancel"
++                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
++                android:layout_width="wrap_content"
++                android:layout_height="56dp"
++                android:text="@string/cancel"
++                android:textColor="@android:color/white" />
++        </LinearLayout>
 +
 +        <TextView
 +            android:id="@+id/carplay_loading_steps"
@@ -3962,7 +4531,7 @@ index 94b3765..567c84b 100644
 +    <bool name="settings_rail_always_open">false</bool>
  </resources>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index 6b2af96..3c5c2ec 100644
+index 6b2af96..a3b053d 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
 @@ -9,7 +9,7 @@
@@ -3992,7 +4561,18 @@ index 6b2af96..3c5c2ec 100644
      <string name="gps_for_navigation">Use this unit\'s GPS in Android Auto</string>
      <string name="gps_for_navigation_description">Android Auto takes the car\'s position from this unit, not from the phone.</string>
      <string name="gps_for_navigation_help">Chooses where Android Auto gets the car\'s position for maps and navigation. On: this app sends this unit\'s own GPS position to the phone. Off: the phone uses its own location. Turn it on when this unit has a GPS antenna with a better view of the sky than the phone. The app sends only a real GPS fix, never a network position. If this unit loses its GPS fix for a while, the phone uses its own location again. Turning this off does not turn off this unit\'s GPS. Applies at the next connection.</string>
-@@ -662,6 +662,14 @@
+@@ -625,6 +625,10 @@
+     <string name="start_log_capture_in_silent">Unable to start recording: Silent logging level selected</string>
+     <string name="stop_log_capture">Stop Capturing Logs</string>
+     <string name="stop_log_capture_description">Recording in progress… tap to stop.</string>
++    <string name="report_problem">Report a problem</string>
++    <string name="report_problem_description">Scan a code with your phone to send a bug report on GitHub.</string>
++    <string name="report_problem_scan">Scan this with your phone, sign in to GitHub, describe the problem and send it. The report is public. It includes the app version, this unit\'s model and where the app last crashed, but no logs or phone names.</string>
++    <string name="report_problem_no_qr">The code can\'t be shown on this unit. Report the problem at github.com/ycryga/open-headunit-ccpa-releases/issues</string>
+     <string name="export_logs">Export Logs</string>
+     <string name="export_logs_description">Save logs for debugging.</string>
+ 
+@@ -662,6 +666,14 @@
      <string name="change_language">Change Language</string>
  
      <!-- Categories for SettingsFragment -->
@@ -4007,7 +4587,7 @@ index 6b2af96..3c5c2ec 100644
      <string name="category_general">General</string>
      <string name="auto_start_self_mode">Auto start Self-Mode</string>
      <string name="auto_start_self_mode_description">Automatically start Self-Mode when the application is opened.</string>
-@@ -684,8 +692,8 @@
+@@ -684,8 +696,8 @@
      <string name="auto_request_usb_permission_label">Automatically request USB permission</string>
      <string name="auto_request_usb_permission_summary">Request USB access automatically if Android does not open this app on plug-in.</string>
      <string name="auto_request_usb_permission_help">Keep this on for Android head units and permanently plugged-in USB dongles whose system skips Android\'s USB chooser or forgets defaults after reboot. Turn it off if you share USB devices with another app and want only Android\'s own dialog to ask.</string>
@@ -4018,7 +4598,7 @@ index 6b2af96..3c5c2ec 100644
      <string name="usb_wireless_dongle_help">Turn this on if you connect via a wireless USB adapter such as AAWireless or Carlinkit. Open Headunit cannot tell a dongle apart from a direct cable, so this changes the home screen labels from cable to wireless.</string>
      <string name="show_toast_messages">Show Toast Messages</string>
      <string name="show_toast_messages_description">Display status toast popups on connection, disconnect, and mode switching.</string>
-@@ -697,7 +705,7 @@
+@@ -697,7 +709,7 @@
      <string name="auto_start_usb_open_label">Open the app when plugged in</string>
      <string name="auto_start_usb_open_description">Opens Open Headunit when a phone or dongle is plugged in. It also starts the app after a boot or a wake to look for a plugged-in phone, and keeps it watching after Exit.</string>
      <string name="auto_start_usb_open_summary">Opens the app when a phone or dongle is plugged in.</string>
@@ -4027,7 +4607,7 @@ index 6b2af96..3c5c2ec 100644
      <string name="auto_start_settings_description">Configure when the app starts automatically.</string>
      <string name="auto_start_oem_warning">This device may require enabling auto-start and removing battery optimization or background restrictions for this app.\n\nOn head units with Quick Boot (fast boot), auto-start may not work. Look for \"DuraSpeed\" in your system settings and enable this app there. On some head units, DuraSpeed is hidden and you may need an app like \"Hidden Settings\" to find it. If you don\'t have DuraSpeed, try disabling Quick Boot.</string>
      <string name="car_launcher_autostart_info">Open Headunit is configured as your car launcher. It starts automatically on system boot.</string>
-@@ -805,7 +813,7 @@
+@@ -805,7 +817,7 @@
      <string name="auto_connect_last_session_description">Automatically reconnect to the last used device on app startup.</string>
      <string name="auto_connect_single_usb">Auto-connect USB device</string>
      <string name="auto_connect_single_usb_description">Automatically connect when only one compatible device is available.</string>
@@ -4036,7 +4616,7 @@ index 6b2af96..3c5c2ec 100644
      <string name="auto_connect_settings_description">Configure auto-connect methods and their priority order.</string>
      <string name="auto_connect_help">These methods run automatically when the app opens. Enable the ones you want, then drag to set the order. The first enabled method that succeeds will be used.</string>
      <string name="auto_connect_screen_help">Sets how the app connects by itself when it opens. Turn on the methods you want and drag them into the order to try. The first that succeeds is used. The delay gives WiFi time to wake on a slow unit. Nothing here changes a connection you start yourself. Save applies the changes.</string>
-@@ -862,7 +870,7 @@
+@@ -862,7 +874,7 @@
      <string name="device_specific_pause_projection_reverse_summary">Pause Android Auto while the car is in Reverse.</string>
      <string name="device_specific_pause_projection_reverse_tengshi_help">Android Auto stays behind the rear camera while the car is in Reverse and comes back after it. The fix needs the unit\'s MainUI service.</string>
      <string name="device_specific_pause_projection_reverse_help">While the car is in Reverse, the app releases Android Auto video focus so the rear camera can show. When Reverse ends, the projection comes back. The app reads the gear from the unit\'s MCU, so the fix works only where the app can reach the MCU.</string>
@@ -4045,7 +4625,7 @@ index 6b2af96..3c5c2ec 100644
      <string name="pref_enable_car_launcher_summary">Open the app from the Home button.</string>
      <string name="pref_enable_car_launcher_help">Registers Open Headunit as a Home screen app, so it opens when the car or headunit Home button is pressed.</string>
      <string name="pref_set_default_launcher_title">Default Home App</string>
-@@ -1067,15 +1075,23 @@
+@@ -1067,15 +1079,23 @@
      <string name="attach_hw_dsp_equalizer">Hardware DSP Equalizer Trigger</string>
      <string name="attach_hw_dsp_equalizer_description">Attaches a dummy Equalizer effect to the audio session to force hardware DSP routing on specific headunits. Keep disabled if using ViPER4Android / ViperFX or if sound is muffled on older Android versions.</string>
      <string name="attach_hw_dsp_equalizer_summary">Attach a dummy Equalizer to force hardware DSP routing on some units.</string>
@@ -4072,7 +4652,7 @@ index 6b2af96..3c5c2ec 100644
      <string name="mic_input_source">Microphone Input Source</string>
      <string name="mic_input_source_description">Choose the audio source for the microphone.</string>
      <string name="mic_input_source_help">Chooses the Android audio source that the app records from. Default lets the system decide. Built-in Microphone records raw sound. Voice Recognition and Voice Communication add the system\'s own noise and echo filters. Bluetooth Headset records through a Bluetooth headset. Change it if the phone cannot hear you. If Android Auto is connected, saving a change stops the session.</string>
-@@ -1149,6 +1165,9 @@
+@@ -1149,6 +1169,9 @@
      <string name="open_play_store">Open Play Store</string>
      <string name="open_github_releases">Open GitHub Releases</string>
      <string name="download_apk">Download APK</string>
@@ -4082,7 +4662,7 @@ index 6b2af96..3c5c2ec 100644
      <string name="about_title">About Open Headunit</string>
      <string name="about_carplay_credit" translatable="false">CarPlay support is based on LIVI by Lasse Heitgres (https://github.com/f-io/LIVI)</string>
      <string name="copyright">© 2025-%d André Rinas</string>
-@@ -1774,10 +1793,13 @@
+@@ -1774,10 +1797,21 @@
      <string name="hotspot_qr_description">Wireless Helper Configuration QR Code</string>
      <string name="scan_with_wireless_helper">Scan this QR Code using the QR Scanner in Wireless Helper on your phone.</string>
      <string name="share_hotspot_qr_error">Could not retrieve active Wi-Fi hotspot credentials. Please ensure your hotspot is turned on and Location is enabled.</string>
@@ -4092,6 +4672,14 @@ index 6b2af96..3c5c2ec 100644
 +    <string name="carplay_box_name_title">Dongle Bluetooth name</string>
 +    <string name="carplay_box_name_message">The name your phone shows for the dongle. Up to 15 letters, numbers, spaces or hyphens. Save, connect the dongle once, then unplug it and plug it in again. Leave it empty to keep the name the dongle has.</string>
 +    <string name="carplay_box_name_invalid">Use up to 15 letters, numbers, spaces or hyphens.</string>
++    <string name="carplay_box_choose_phone">Choose phone</string>
++    <string name="carplay_box_phone_connected">Connected now</string>
++    <string name="carplay_box_pair_new">Pair a new phone</string>
++    <string name="carplay_box_pair_new_detail">Disconnects the current phone and waits 2 minutes. On the new phone, open Bluetooth settings and tap %1$s</string>
++    <string name="carplay_box_forget">Forget a phone</string>
++    <string name="carplay_box_forget_question">Forget %1$s?</string>
++    <string name="carplay_box_forget_confirm">Forget this phone</string>
++    <string name="carplay_box_forget_detail">To use it again you have to pair it again. Also remove the dongle in that phone\'s Bluetooth settings.</string>
 +    <string name="carplay_box_plug_phone">Waiting for your phone</string>
      <string name="carplay_box_bt_name">Or pair your phone over Bluetooth with %1$s</string>
 -    <string name="carplay_box_description">Opens a plugged-in CarPlay box. Keep this app open. Untested with an iPhone.</string>
@@ -4099,7 +4687,7 @@ index 6b2af96..3c5c2ec 100644
      <string name="carplay_native_header">Native CarPlay (experimental)</string>
      <string name="carplay_native_title">Native CarPlay over USB</string>
      <string name="carplay_native_description">Experimental. iOS 17 and your own Apple identity. Takes the VPN slot.</string>
-@@ -1807,7 +1829,7 @@
+@@ -1807,7 +1841,7 @@
      <string name="carplay_native_wireless_connected">Wireless: connected</string>
      <string name="carplay_native_wireless_bt_mac_hint">Wireless: Bluetooth MAC hidden by Android — set Bluetooth Address under Wireless Connection</string>
      <string name="category_carplay">Apple CarPlay</string>
@@ -4108,7 +4696,7 @@ index 6b2af96..3c5c2ec 100644
      <string name="projection_platform_help">Choose whether you use Android Auto, Apple CarPlay, or both. Settings and background listeners for the unused platform are hidden.</string>
      <string name="projection_platform_android_auto">Android Auto</string>
      <string name="projection_platform_carplay">Apple CarPlay</string>
-@@ -2058,6 +2080,10 @@
+@@ -2058,6 +2092,10 @@
      <string name="home_subtitle_wifi">Over WiFi</string>
      <string name="home_subtitle_self">Runs Android Auto on the radio itself</string>
      <string name="home_action_back_to_android_auto">Back to Android Auto</string>
@@ -4119,7 +4707,7 @@ index 6b2af96..3c5c2ec 100644
      <string name="home_action_connect_now">Connect now</string>
      <string name="home_action_search_again">Search again</string>
      <string name="home_action_connect_usb">Connect over USB</string>
-@@ -2066,6 +2092,11 @@
+@@ -2066,6 +2104,11 @@
      <string name="home_action_start_self_mode">Start Self Mode</string>
      <string name="home_all_apps">All</string>
      <string name="home_add_favorite">Add app</string>
@@ -4404,10 +4992,10 @@ index b286e71..d44687f 100644
          val context = RuntimeEnvironment.getApplication()
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxAndroidAutoTest.kt b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxAndroidAutoTest.kt
 new file mode 100644
-index 0000000..d74fe21
+index 0000000..000907c
 --- /dev/null
 +++ b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxAndroidAutoTest.kt
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,214 @@
 +package com.andrerinas.openheadunit.connection.carplaybox
 +
 +import com.andrerinas.openheadunit.connection.carplaybox.CarPlayBoxLinkSession.Action
@@ -4519,6 +5107,108 @@ index 0000000..d74fe21
 +        assertEquals(2, asks(true))
 +        assertEquals(10, asks(false))
 +    }
++
++    private fun switching(vararg script: Pair<Long, Event>, aa: Boolean = true): List<Pair<Long, Action>> {
++        var state = State(androidAuto = aa, surfaceReady = true)
++        val out = ArrayList<Pair<Long, Action>>()
++        for ((at, event) in script) {
++            val r = CarPlayBoxLinkSession.reduce(state, event, at)
++            state = r.state
++            r.actions.forEach { out.add(at to it) }
++        }
++        return out.filter {
++            it.second is Action.ConnectPhone || it.second is Action.ForgetPhone || it.second == Action.DisconnectPhone || it.second == Action.SendWifiConnect
++        }
++    }
++
++    private val other = "AA:BB:CC:DD:EE:02"
++
++    @Test
++    fun `picking a phone sends the connected one away and calls only the picked one`() {
++        val got = switching(
++            0L to Event.Started, 50L to Event.PhoneConnected, 10_000L to Event.ChoosePhone(other),
++            11_000L to Event.PhoneGone, 13_999L to Event.Tick, 14_000L to Event.Tick,
++            20_000L to Event.PhoneConnected, 90_000L to Event.Tick,
++        )
++        assertEquals(listOf(10_000L to Action.DisconnectPhone, 14_000L to Action.ConnectPhone(other)), got)
++    }
++
++    @Test
++    fun `a picked phone that does not answer is called again and then any phone is looked for`() {
++        val got = switching(
++            0L to Event.Started, 100L to Event.OpenEchoed, 1000L to Event.ChoosePhone(other),
++            5000L to Event.BoxCommand(1005), 15_000L to Event.Tick, 60_000L to Event.Tick, 105_000L to Event.Tick,
++        )
++        assertEquals(
++            listOf(
++                1000L to Action.ConnectPhone(other), 15_000L to Action.ConnectPhone(other),
++                60_000L to Action.ConnectPhone(other), 105_000L to Action.SendWifiConnect,
++            ),
++            got,
++        )
++    }
++
++    @Test
++    fun `the old phone named once more while leaving does not cancel the switch`() {
++        val got = switching(
++            0L to Event.Started, 50L to Event.PhoneConnected, 10_000L to Event.ChoosePhone(other),
++            10_100L to Event.PhoneConnected, 11_000L to Event.PhoneGone, 14_000L to Event.Tick,
++        )
++        assertEquals(Action.ConnectPhone(other), got.last().second)
++    }
++
++    @Test
++    fun `pairing a new phone keeps the box quiet for two minutes`() {
++        val got = switching(
++            0L to Event.Started, 50L to Event.PhoneConnected, 10_000L to Event.PairNewPhone,
++            11_000L to Event.PhoneGone, 12_000L to Event.BoxCommand(1005), 60_000L to Event.Tick,
++            129_999L to Event.Tick, 130_000L to Event.Tick,
++        )
++        assertEquals(listOf(10_000L to Action.DisconnectPhone, 130_000L to Action.SendWifiConnect), got)
++    }
++
++    @Test
++    fun `a new phone that pairs ends the quiet time`() {
++        val got = switching(
++            0L to Event.Started, 100L to Event.OpenEchoed, 1000L to Event.PairNewPhone,
++            30_000L to Event.PhoneConnected, 60_000L to Event.PhoneGone, 63_000L to Event.Tick,
++        )
++        assertEquals(listOf(63_000L to Action.SendWifiConnect), got)
++    }
++
++    @Test
++    fun `a CarPlay only platform calls the picked phone and never searches`() {
++        val got = switching(
++            0L to Event.Started, 100L to Event.OpenEchoed, 1000L to Event.ChoosePhone(other),
++            46_000L to Event.Tick, 91_000L to Event.Tick, 200_000L to Event.Tick, aa = false,
++        )
++        assertEquals(listOf(1000L to Action.ConnectPhone(other), 46_000L to Action.ConnectPhone(other)), got)
++    }
++
++    @Test
++    fun `without word that the old phone left the picked one is called once`() {
++        val got = switching(
++            0L to Event.Started, 50L to Event.PhoneConnected, 10_000L to Event.ChoosePhone(other),
++            18_000L to Event.Tick, 25_000L to Event.PhoneConnected, 65_000L to Event.Tick, 120_000L to Event.Tick,
++        )
++        assertEquals(listOf(10_000L to Action.DisconnectPhone, 18_000L to Action.ConnectPhone(other)), got)
++    }
++
++    @Test
++    fun `forgetting a phone sends it away first when it is connected and stops calling it`() {
++        val connected = switching(
++            0L to Event.Started, 50L to Event.PhoneConnected, 5000L to Event.ForgetPhone(other, isConnected = true),
++        )
++        assertEquals(listOf(5000L to Action.DisconnectPhone, 5000L to Action.ForgetPhone(other)), connected)
++        val picked = switching(
++            0L to Event.Started, 100L to Event.OpenEchoed, 1000L to Event.ChoosePhone(other),
++            2000L to Event.ForgetPhone(other, isConnected = false), 46_000L to Event.Tick,
++        )
++        assertEquals(
++            listOf(1000L to Action.ConnectPhone(other), 2000L to Action.ForgetPhone(other), 46_000L to Action.SendWifiConnect),
++            picked,
++        )
++    }
 +}
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSessionTest.kt b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxLinkSessionTest.kt
 index d92f773..f1c0508 100644
@@ -4547,7 +5237,7 @@ index d92f773..f1c0508 100644
      fun `two keyframe asks 400 ms apart give one request`() {
          val run = started()
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManagerTest.kt b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManagerTest.kt
-index cf9fce5..be2c7b7 100644
+index cf9fce5..f3a2ce1 100644
 --- a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManagerTest.kt
 +++ b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxManagerTest.kt
 @@ -4,6 +4,7 @@ import com.andrerinas.openheadunit.aap.protocol.Channel
@@ -4685,7 +5375,7 @@ index cf9fce5..be2c7b7 100644
      @Test
      fun `a decoder keyframe callback writes one command 12 and two within a second write one`() {
          val box = begin()
-@@ -457,4 +539,142 @@ class CarPlayBoxManagerTest {
+@@ -457,4 +539,165 @@ class CarPlayBoxManagerTest {
          manager.stop("service ending")
          assertFalse(CarPlayBoxPolicy.phoneLeftPlugged(true, manager.state.value))
      }
@@ -4827,7 +5517,145 @@ index cf9fce5..be2c7b7 100644
 +        assertTrue(CarPlayBoxLinkSession.wentDeaf(1000, 900, 0, 1000 + limit))
 +        assertFalse(CarPlayBoxLinkSession.wentDeaf(1000, 900, CarPlayBoxLinkSession.MAX_REOPENS, 1000 + limit))
 +    }
++
++    @Test
++    fun `a picked phone from the box's list is asked for after the connected one is sent away`() {
++        val box = begin()
++        val list = "AA:BB:CC:DD:EE:01One\nAA:BB:CC:DD:EE:02Two\n\u0000".toByteArray()
++        box.push(CarPlayBoxFrameCodec.encode(0x12, list))
++        box.push(CarPlayBoxFrameCodec.encode(0x24, "AA:BB:CC:DD:EE:01".toByteArray()))
++        box.push(CarPlayBoxFrameCodec.encode(0x02, le(8).putInt(5).putInt(1).array()))
++        waitFor("phone on") { manager.connectedPhone == "AA:BB:CC:DD:EE:01" }
++        assertEquals(listOf("One", "Two"), manager.phones.map { it.name })
++        manager.choosePhone("AA:BB:CC:DD:EE:01")
++        manager.choosePhone("AA:BB:CC:DD:EE:02")
++        waitFor("sent away") { 0x0F in box.types() }
++        assertEquals(1, box.types().count { it == 0x0F })
++        box.push(CarPlayBoxFrameCodec.encode(0x04))
++        waitFor("phone gone") { manager.connectedPhone == null }
++        manager.choosePhone("AA:BB:CC:DD:EE:02")
++        waitFor("called") { 0x11 in box.types() }
++        manager.forgetPhone("AA:BB:CC:DD:EE:01")
++        waitFor("forgotten") { 0x22 in box.types() }
++        assertEquals("AA:BB:CC:DD:EE:01", String(box.written.last { it[8].toInt() == 0x22 }.drop(16).toByteArray()))
++        assertEquals(listOf("Two"), manager.phones.map { it.name })
++    }
  }
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessagesTest.kt b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessagesTest.kt
+index 061c4da..74899d7 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessagesTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxMessagesTest.kt
+@@ -123,4 +123,26 @@ class CarPlayBoxMessagesTest {
+         assertEquals(CarPlayBoxMessages.TYPE_BOX_SETTINGS, b.getInt(8))
+         assertEquals(CarPlayBoxFrameCodec.encode(CarPlayBoxMessages.TYPE_BOX_SETTINGS, json).toList(), frame.toList())
+     }
++
++    @Test
++    fun `the phone list is read as the box sends it`() {
++        val raw = "AA:BB:CC:DD:EE:01Sam's Fold\nAA:BB:CC:DD:EE:02Kim\u2019s iPhone\nAA:BB:CC:DD:EE:03\nnot a phone\n\u0000"
++        assertEquals(
++            listOf(
++                CarPlayBoxMessages.Phone("AA:BB:CC:DD:EE:01", "Sam's Fold"),
++                CarPlayBoxMessages.Phone("AA:BB:CC:DD:EE:02", "Kim\u2019s iPhone"),
++                CarPlayBoxMessages.Phone("AA:BB:CC:DD:EE:03", "AA:BB:CC:DD:EE:03"),
++            ),
++            CarPlayBoxMessages.parsePhones(raw.toByteArray(Charsets.UTF_8)),
++        )
++        assertEquals(emptyList<CarPlayBoxMessages.Phone>(), CarPlayBoxMessages.parsePhones(ByteArray(0)))
++    }
++
++    @Test
++    fun `calling a phone sends its bare address and refuses anything else`() {
++        val frame = CarPlayBoxMessages.connectPhone("AA:BB:CC:DD:EE:01")
++        assertEquals(0x11, frame[8].toInt())
++        assertEquals("AA:BB:CC:DD:EE:01", String(frame, 16, frame.size - 16, Charsets.US_ASCII))
++        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { CarPlayBoxMessages.connectPhone("x; reboot") }
++    }
+ }
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxPhonesDialogTest.kt b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxPhonesDialogTest.kt
+new file mode 100644
+index 0000000..38c8750
+--- /dev/null
++++ b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxPhonesDialogTest.kt
+@@ -0,0 +1,78 @@
++package com.andrerinas.openheadunit.connection.carplaybox
++
++import android.app.Application
++import android.app.Dialog
++import android.view.View
++import android.view.ViewGroup
++import android.widget.LinearLayout
++import android.widget.TextView
++import androidx.appcompat.app.AppCompatActivity
++import com.andrerinas.openheadunit.R
++import com.andrerinas.openheadunit.main.HomeThemePolicy
++import com.andrerinas.openheadunit.utils.HomeUiHelper
++import kotlinx.coroutines.flow.MutableStateFlow
++import org.junit.Assert.assertEquals
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.mockito.Mockito.anyString
++import org.mockito.Mockito.mock
++import org.mockito.Mockito.never
++import org.mockito.Mockito.verify
++import org.mockito.Mockito.`when`
++import org.robolectric.Robolectric
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++
++@RunWith(RobolectricTestRunner::class)
++@Config(application = Application::class, sdk = [34], qualifiers = "w1024dp-h600dp-land-mdpi")
++class CarPlayBoxPhonesDialogTest {
++
++    private val one = CarPlayBoxMessages.Phone("AA:BB:CC:DD:EE:01", "One")
++    private val two = CarPlayBoxMessages.Phone("AA:BB:CC:DD:EE:02", "Two")
++    private lateinit var top: Dialog
++
++    private fun open(phones: List<CarPlayBoxMessages.Phone>): CarPlayBoxManager {
++        val activity = Robolectric.buildActivity(AppCompatActivity::class.java)
++            .also { it.get().setTheme(R.style.AppTheme) }.setup().get()
++        val box = mock(CarPlayBoxManager::class.java)
++        `when`(box.phones).thenReturn(phones)
++        `when`(box.connectedPhone).thenReturn(one.address)
++        `when`(box.boxBtName).thenReturn(MutableStateFlow("Dongle"))
++        CarPlayBoxPhonesDialog(activity, box, HomeUiHelper.palette(activity, HomeThemePolicy.Mode.DARK)) { top = it }.show()
++        return box
++    }
++
++    private fun rows(): List<View> {
++        val list: ViewGroup = top.findViewById<LinearLayout>(R.id.home_actions_list)
++        return (0 until list.childCount).map { list.getChildAt(it) }
++    }
++    private fun titles() = rows().map { it.findViewById<TextView>(R.id.home_action_title).text.toString() }
++    private fun tap(title: String) = rows()[titles().indexOf(title)].performClick()
++
++    @Test
++    fun `a tap on a phone picks it`() {
++        val box = open(listOf(one, two))
++        assertEquals(listOf("One", "Two", "Pair a new phone", "Forget a phone"), titles())
++        assertEquals("One. Connected now", rows()[0].contentDescription)
++        tap("Two")
++        verify(box).choosePhone(two.address)
++    }
++
++    @Test
++    fun `a phone is forgotten only after the question`() {
++        val box = open(listOf(one, two))
++        tap("Forget a phone")
++        assertEquals(listOf("One", "Two"), titles())
++        tap("Two")
++        verify(box, never()).forgetPhone(anyString())
++        assertEquals("Forget Two?", top.findViewById<TextView>(R.id.home_actions_title).text.toString())
++        tap("Forget this phone")
++        verify(box).forgetPhone(two.address)
++    }
++
++    @Test
++    fun `without known phones only pairing is offered`() {
++        open(emptyList())
++        assertEquals(listOf("Pair a new phone"), titles())
++    }
++}
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxPolicyTest.kt b/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxPolicyTest.kt
 index 83598f6..955a368 100644
 --- a/app/src/test/java/com/andrerinas/openheadunit/connection/carplaybox/CarPlayBoxPolicyTest.kt
@@ -4916,6 +5744,36 @@ index 0000000..fe28e50
 +    @Test
 +    fun `one leaves the sound alone`() = assertEquals(listOf(1234, -32768), boosted(1, 1234, -32768))
 +}
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/decoder/audio/MusicStartupTest.kt b/app/src/test/java/com/andrerinas/openheadunit/decoder/audio/MusicStartupTest.kt
+index 9563da7..9f7c9f9 100644
+--- a/app/src/test/java/com/andrerinas/openheadunit/decoder/audio/MusicStartupTest.kt
++++ b/app/src/test/java/com/andrerinas/openheadunit/decoder/audio/MusicStartupTest.kt
+@@ -19,6 +19,25 @@ class MusicStartupTest {
+         assertTrue(details, buffers.all { it.rebanks == 0L && it.concealedFrames == 0L && it.droppedFrames == 0L })
+     }
+ 
++    @Test fun `a unit still busy booting stalls the music only without the slow start reserve`() {
++        // Supply stops for 700ms every 5s in the first minute, then arrives all at once.
++        fun run(slowStart: Boolean) = AdaptivePcmBuffer(latencyMultiplier = 16, isMediaSink = true, slowStart = slowStart)
++            .also { play(it, 240_000, 2) { now -> now in 3_000L..60_000L && now % 5000 < 700 } }
++        assertTrue(run(false).rebanks > 0)
++        val slow = run(true)
++        assertEquals("gaps", 0L, slow.rebanks)
++        assertEquals("dropped", 0L, slow.droppedFrames)
++        assertTrue("the extra delay goes away again, depth=${slow.depthFrames()}", slow.depthFrames() < 600 * 48)
++    }
++
++    @Test fun `a slow start keeps a full second that arrives at once on top of its reserve`() {
++        val buffer = AdaptivePcmBuffer(latencyMultiplier = 16, isMediaSink = true, slowStart = true)
++        play(buffer, 5_000, 1)
++        val packet = ShortArray(4096) { 12000 }
++        repeat(24) { buffer.noteArrival(5_001, 2048); buffer.write(packet, packet.size, 5_001) }
++        assertEquals(0L, buffer.droppedFrames)
++    }
++
+     @Test fun `music waits for a usable opening bank instead of taking the short prompt escape`() {
+         val buffer = musicBuffer()
+         val packet = ShortArray(4096) { 12000 }
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/main/FavoriteAppsPolicyTest.kt b/app/src/test/java/com/andrerinas/openheadunit/main/FavoriteAppsPolicyTest.kt
 index 1337452..aa42939 100644
 --- a/app/src/test/java/com/andrerinas/openheadunit/main/FavoriteAppsPolicyTest.kt
@@ -5039,10 +5897,10 @@ index 0000000..1131e12
 +}
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/main/HomeBoxCardTest.kt b/app/src/test/java/com/andrerinas/openheadunit/main/HomeBoxCardTest.kt
 new file mode 100644
-index 0000000..3a3bac7
+index 0000000..559cf85
 --- /dev/null
 +++ b/app/src/test/java/com/andrerinas/openheadunit/main/HomeBoxCardTest.kt
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,77 @@
 +package com.andrerinas.openheadunit.main
 +
 +import android.app.Application
@@ -5107,6 +5965,17 @@ index 0000000..3a3bac7
 +        assertEquals("Reconnecting", card.title())
 +        assertEquals("Connect now", card.action())
 +        assertEquals(View.VISIBLE, card.countdown())
++    }
++
++    @Test
++    fun `the second button offers the phones on the dongle and cancels otherwise`() {
++        fun View.second() = findViewById<TextView>(R.id.home_primary_cancel)
++        for (status in listOf(HomeStatus.CONNECTED, HomeStatus.WAITING)) {
++            val button = card(status).second()
++            assertEquals(View.VISIBLE, button.visibility)
++            assertEquals("Choose phone", button.text.toString())
++        }
++        assertEquals("Cancel", card(HomeStatus.NONE).second().text.toString())
 +    }
 +}
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/main/HomeShadeSwipeTest.kt b/app/src/test/java/com/andrerinas/openheadunit/main/HomeShadeSwipeTest.kt
@@ -5324,6 +6193,116 @@ index 0000000..6c8216f
 +        } finally {
 +            file.delete()
 +        }
++    }
++}
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/utils/ProblemReportDialogTest.kt b/app/src/test/java/com/andrerinas/openheadunit/utils/ProblemReportDialogTest.kt
+new file mode 100644
+index 0000000..64dbdf2
+--- /dev/null
++++ b/app/src/test/java/com/andrerinas/openheadunit/utils/ProblemReportDialogTest.kt
+@@ -0,0 +1,47 @@
++package com.andrerinas.openheadunit.utils
++
++import android.app.Application
++import android.graphics.Bitmap
++import android.graphics.Canvas
++import android.view.View
++import android.widget.ImageView
++import androidx.appcompat.app.AppCompatActivity
++import com.andrerinas.openheadunit.R
++import com.google.zxing.BinaryBitmap
++import com.google.zxing.RGBLuminanceSource
++import com.google.zxing.common.HybridBinarizer
++import com.google.zxing.qrcode.QRCodeReader
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.Robolectric
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.shadows.ShadowDialog
++
++@RunWith(RobolectricTestRunner::class)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@Config(application = Application::class, sdk = [34], qualifiers = "w682dp-h400dp-land-hdpi")
++class ProblemReportDialogTest {
++
++    @Test
++    fun `the code reads back as shown on a small screen`() {
++        val activity = Robolectric.buildActivity(AppCompatActivity::class.java)
++            .also { it.get().setTheme(R.style.AppTheme) }.setup().get()
++        val frames = (1..9).joinToString("") { "\tat com.andrerinas.openheadunit.connection.Some.longMethodName$it(SomeLongFile.kt:$it)\n" }
++        CrashLog.note(activity, "CRASH on main\njava.lang.IllegalStateException: x\n$frames")
++        ProblemReportDialog.show(activity)
++        val window = ShadowDialog.getLatestDialog().window!!.decorView
++        window.measure(View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.AT_MOST))
++        window.layout(0, 0, window.measuredWidth, window.measuredHeight)
++        val image = window.findViewById<ImageView>(R.id.img_qr_code)
++        val shown = Bitmap.createBitmap(image.width, image.height, Bitmap.Config.ARGB_8888).also { image.draw(Canvas(it)) }
++        val pixels = IntArray(shown.width * shown.height).also { shown.getPixels(it, 0, shown.width, 0, 0, shown.width, shown.height) }
++        val text = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(RGBLuminanceSource(shown.width, shown.height, pixels)))).text
++        assertTrue(text, text.startsWith("https://github.com/ycryga/open-headunit-ccpa-releases/issues/new?") && "longMethodName4" in text)
++        val notice = window.findViewById<View>(R.id.tv_scan_instruction)
++        assertTrue("the notice stands beside the code", notice.left >= window.findViewById<View>(R.id.layout_qr_container).right)
++        assertTrue("and is not cut off", notice.height > 0 && notice.bottom <= (notice.parent.parent as View).height)
++    }
++}
+diff --git a/app/src/test/java/com/andrerinas/openheadunit/utils/ProblemReportTest.kt b/app/src/test/java/com/andrerinas/openheadunit/utils/ProblemReportTest.kt
+new file mode 100644
+index 0000000..470bdbc
+--- /dev/null
++++ b/app/src/test/java/com/andrerinas/openheadunit/utils/ProblemReportTest.kt
+@@ -0,0 +1,51 @@
++package com.andrerinas.openheadunit.utils
++
++import com.google.zxing.BarcodeFormat
++import com.google.zxing.qrcode.QRCodeWriter
++import java.net.URLDecoder
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class ProblemReportTest {
++
++    private fun crash(time: String, error: String, frames: Int = 30) =
++        "$time CRASH on main\n$error\n" + (1..frames).joinToString("") { "\tat a.b.C$it.d(SourceFile:$it)\n" } + " [free 100 of 900 MB]\n"
++
++    @Test
++    fun `the report names the version, the unit and the newest crash`() {
++        val log = "2026-01-01 10:00:00 START [free]\n" + crash("2026-01-01 10:01:00", "java.lang.Old: x") +
++            crash("2026-01-02 10:01:00", "java.lang.IllegalStateException: phone Sam's Fold AA:BB:CC:DD:EE:01") +
++            "2026-01-02 10:02:00 START [free]\n"
++        val url = ProblemReport.url("4.2.3-ccpa21", "Acme T3", "8.1.0", log)
++        assertTrue(url.startsWith("https://github.com/ycryga/open-headunit-ccpa-releases/issues/new?title="))
++        val text = URLDecoder.decode(url, "UTF-8")
++        assertTrue(text, "App 4.2.3-ccpa21, Acme T3, Android 8.1.0" in text)
++        assertTrue(text, "2026-01-02 10:01:00\njava.lang.IllegalStateException\nat a.b.C1.d(SourceFile:1)\n" in text)
++        assertTrue(text, "C4.d" in text && "C5.d" !in text)
++        assertFalse("messages can hold names and addresses", "Sam" in text || "AA:BB" in text || "Old" in text)
++    }
++
++    @Test
++    fun `a message over several lines is left out whole`() {
++        val text = ProblemReport.lastCrash(crash("t", "java.lang.Error: one\nsecret two"))!!
++        assertEquals("t\njava.lang.Error\nat a.b.C1.d(SourceFile:1)", text.lines().take(3).joinToString("\n"))
++    }
++
++    @Test
++    fun `without a crash only the version and unit are given`() {
++        assertNull(ProblemReport.lastCrash("2026-01-01 10:00:00 START [free]"))
++        assertFalse("crash" in ProblemReport.url("1", "d", "8", ""))
++    }
++
++    @Test
++    fun `the longest report still makes a code a phone can read off the screen`() {
++        val long = "x".repeat(300)
++        val log = "2026-01-02 10:01:00 CRASH on main\n$long: m\n" + "\tat $long\n".repeat(20)
++        val url = ProblemReport.url("4.2.3-ccpa21", "Manufacturer Model", "8.1.0", log)
++        val modules = QRCodeWriter().encode(url, BarcodeFormat.QR_CODE, 1, 1).width
++        assertTrue("$modules modules for ${url.length} characters", modules <= 101)
 +    }
 +}
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/utils/SettingsBackupManagerTest.kt b/app/src/test/java/com/andrerinas/openheadunit/utils/SettingsBackupManagerTest.kt
