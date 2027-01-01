@@ -42,7 +42,7 @@ find "$PWD/app/build/outputs/apk/github/release" -name '*.apk'
 exit 0
 __PATCH__
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 68a31d6..367c66e 100644
+index 68a31d6..6fa7618 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -93,11 +93,11 @@ android {
@@ -55,8 +55,8 @@ index 68a31d6..367c66e 100644
          targetSdk = 36
 -        versionCode = 134
 -        versionName = "4.2.3"
-+        versionCode = 155
-+        versionName = "4.2.3-ccpa22"
++        versionCode = 156
++        versionName = "4.2.3-ccpa23"
          setProperty("archivesBaseName", "${applicationId}_${versionName}")
          testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
          multiDexEnabled = true
@@ -3286,7 +3286,7 @@ index 0000000..5094053
 +    }
 +}
 diff --git a/app/src/main/java/com/andrerinas/openheadunit/utils/HomeUiHelper.kt b/app/src/main/java/com/andrerinas/openheadunit/utils/HomeUiHelper.kt
-index 09963d1..8af292d 100644
+index 09963d1..0c4362c 100644
 --- a/app/src/main/java/com/andrerinas/openheadunit/utils/HomeUiHelper.kt
 +++ b/app/src/main/java/com/andrerinas/openheadunit/utils/HomeUiHelper.kt
 @@ -24,6 +24,7 @@ import android.os.Build
@@ -3484,7 +3484,7 @@ index 09963d1..8af292d 100644
 -        kicker?.text = kickerText
 -        title?.text = titleText
 +        kicker?.apply {
-+            text = kickerText
++            contentDescription = kickerText
 +            // What the phone runs is read at a glance, so it is larger than a label and keeps its own capitals.
 +            isAllCaps = phoneKind == null
 +            setTextSize(
@@ -3519,7 +3519,17 @@ index 09963d1..8af292d 100644
          rootView.findViewById<TextView>(R.id.home_countdown)?.apply {
              visibility = if (reconnecting) View.VISIBLE else View.GONE
              text = secondsLeft.toString()
-@@ -916,6 +988,8 @@ object HomeUiHelper {
+@@ -642,6 +714,9 @@ object HomeUiHelper {
+         val ctaRadius = resources.getDimension(R.dimen.home_cta_height) / 2f
+         val cancelRadius = resources.getDimension(R.dimen.home_secondary_cta_height) / 2f
+         val iconTile = rootView.findViewById<View>(R.id.home_primary_icon_tile)
++        // As the home app the card has no icon tile, so the phone's logo leads the text instead.
++        kicker?.text = if (phoneKind == null || iconTile?.visibility == View.VISIBLE) kickerText
++            else withLeadingIcon(context, phoneKind.logo, kickerText, if (palette.isDark) color else Color.WHITE)
+ 
+         if (!palette.isDark) {
+             // Day: the whole card wears the connection's color, as see-through as the panels.
+@@ -916,6 +991,8 @@ object HomeUiHelper {
  
      private const val SCAN_SPIN_MS = 900L
      private const val ACTION_TINT = 0.07f
@@ -4343,6 +4353,18 @@ index 0000000..ac25210
 +        android:textSize="@dimen/settings_control_text_size" />
 +
 +</LinearLayout>
+diff --git a/app/src/main/res/layout/view_home_primary_card.xml b/app/src/main/res/layout/view_home_primary_card.xml
+index 5cf6060..5d18e33 100644
+--- a/app/src/main/res/layout/view_home_primary_card.xml
++++ b/app/src/main/res/layout/view_home_primary_card.xml
+@@ -281,6 +281,7 @@
+         android:layout_height="wrap_content"
+         android:layout_gravity="top|right"
+         android:layout_marginTop="@dimen/home_card_padding_v"
++        android:layout_marginLeft="@dimen/home_card_padding_h"
+         android:layout_marginRight="@dimen/home_card_padding_h"
+         android:orientation="vertical"
+         android:gravity="right"
 diff --git a/app/src/main/res/values-ar/strings.xml b/app/src/main/res/values-ar/strings.xml
 index 719e907..4864891 100644
 --- a/app/src/main/res/values-ar/strings.xml
@@ -6489,13 +6511,15 @@ index 0000000..1131e12
 +}
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/main/HomeBoxCardTest.kt b/app/src/test/java/com/andrerinas/openheadunit/main/HomeBoxCardTest.kt
 new file mode 100644
-index 0000000..44add54
+index 0000000..fac46e6
 --- /dev/null
 +++ b/app/src/test/java/com/andrerinas/openheadunit/main/HomeBoxCardTest.kt
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,130 @@
 +package com.andrerinas.openheadunit.main
 +
 +import android.app.Application
++import android.text.Spanned
++import android.text.style.ReplacementSpan
 +import android.view.View
 +import android.widget.FrameLayout
 +import android.widget.TextView
@@ -6517,7 +6541,7 @@ index 0000000..44add54
 +@Config(application = Application::class, sdk = [34], qualifiers = "w1024dp-h600dp-land-mdpi")
 +class HomeBoxCardTest {
 +
-+    private fun card(box: HomeStatus, phone: CarPlayBoxPhoneInfo.Shown? = null): View {
++    private fun card(box: HomeStatus, phone: CarPlayBoxPhoneInfo.Shown? = null, launcher: Boolean = false): View {
 +        val activity = Robolectric.buildActivity(AppCompatActivity::class.java)
 +            .also { it.get().setTheme(R.style.AppTheme) }.setup().get()
 +        val root = FrameLayout(activity)
@@ -6526,6 +6550,8 @@ index 0000000..44add54
 +            chosen = emptySet(), lastConnection = null, usbPhoneDetected = false, sessionActive = false,
 +            reconnectTarget = HomePrimaryPolicy.Connection.USB, wifiScanning = false,
 +        ))
++        // As the home app the card gives its icon's height to the apps.
++        HomeUiHelper.applyFavoritesVisibility(root, isLauncherActive = launcher, showFavorites = true)
 +        HomeUiHelper.applyPrimaryCard(
 +            activity, root, Settings(activity), decision, null, 9,
 +            HomeUiHelper.palette(activity, HomeThemePolicy.Mode.DARK), box = box, boxPhone = phone
@@ -6591,6 +6617,32 @@ index 0000000..44add54
 +        assertEquals(listOf("Phone disconnected", "Sarah's iPhone"), listOf(off.title(), off.subtitle()))
 +        val waiting = card(HomeStatus.WAITING, CarPlayBoxPhoneInfo.Shown(CarPlayBoxPhoneInfo.Kind.CARPLAY, "Sarah's iPhone"))
 +        assertEquals("Waiting for your phone", waiting.title())
++    }
++
++    @Test
++    fun `as the home app the logo stands beside what the phone runs, and only once`() {
++        fun View.logos(): Int {
++            val kicker = findViewById<TextView>(R.id.home_primary_kicker).text
++            val inText = (kicker as? Spanned)?.getSpans(0, kicker.length, ReplacementSpan::class.java)?.size ?: 0
++            return inText + if (findViewById<View>(R.id.home_primary_icon_tile).visibility == View.VISIBLE) 1 else 0
++        }
++        for (kind in CarPlayBoxPhoneInfo.Kind.values()) for (launcher in listOf(true, false)) {
++            val card = card(HomeStatus.CONNECTED, CarPlayBoxPhoneInfo.Shown(kind, "Phone"), launcher)
++            assertEquals("$kind, home app $launcher", 1, card.logos())
++        }
++        assertEquals(0, card(HomeStatus.WAITING, launcher = true).logos())
++    }
++
++    @Test
++    fun `the clock keeps its distance from the card's edge on either driver side`() {
++        for (rightHandDrive in listOf(false, true)) {
++            val root = card(HomeStatus.CONNECTED)
++            HomeUiHelper.applyDriverSide(root, rightHandDrive)
++            val info = root.findViewById<View>(R.id.home_info)
++            val params = info.layoutParams as FrameLayout.LayoutParams
++            val padding = info.resources.getDimensionPixelSize(R.dimen.home_card_padding_h)
++            assertEquals(padding, if (rightHandDrive) params.leftMargin else params.rightMargin)
++        }
 +    }
 +}
 diff --git a/app/src/test/java/com/andrerinas/openheadunit/main/HomeShadeSwipeTest.kt b/app/src/test/java/com/andrerinas/openheadunit/main/HomeShadeSwipeTest.kt
