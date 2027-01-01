@@ -17,7 +17,11 @@ The app sets the dongle's Wi-Fi to channel 36 (5 GHz). On 2.4 GHz the phone pair
 
 If the phone does not connect, the waiting screen lists each step the dongle reports. The last line shows where it stopped.
 
-To change phones without unplugging the dongle, tap **Choose phone** on the home screen or the waiting screen. It lists the phones the dongle knows. The same list has **Pair a new phone** and **Forget a phone**. Not yet tried in a car.
+To change phones without unplugging the dongle, tap **Choose phone** on the home screen or the waiting screen. It lists the phones the dongle knows. Switching has been tried in a car. The same list has **Pair a new phone** and **Forget a phone**, which have not.
+
+**Disconnect**, in that list, sends the phone away and leaves the dongle plugged in. The phone stays off, even if it tries to come back by itself, until you tap **Connect again**, pick or pair a phone, or the dongle has been without power for more than 30 seconds. Not yet tried in a car.
+
+The home screen shows the connected phone's name and whether it runs Android Auto or CarPlay. The name is the phone's own Bluetooth name, which can be its owner's; it stays on the screen and is not written to the app's logs.
 
 On the home screen, one quick swipe down opens the notifications. As the home app, its side bar holds up to three of your own apps: tap **Add app**, and press and hold one to change or remove it.
 
